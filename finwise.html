@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>FinWise</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+/* one calm palette: navy base, teal accent, soft coral for spending */
+:root{color-scheme:dark;--bg:#0b111c;--panel:#121b2a;--line:#223048;--text:#dbe4ef;--mute:#8fa0b8;--teal:#5cc8b8;--coral:#e08a84;--sand:#d9b978}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(900px 500px at 80% -10%,#16304055,transparent),var(--bg);color:var(--text);font:14px system-ui,sans-serif;display:flex;min-height:100vh}
+nav{width:200px;background:#0e1624;border-right:1px solid var(--line);padding:16px;flex:none}
+nav h2{color:var(--teal);margin:4px 0 18px}
+nav button{display:block;width:100%;text-align:left;background:none;color:var(--mute)}
+nav button.on{background:#5cc8b826;color:var(--teal);box-shadow:inset 3px 0 var(--teal)}
+main{flex:1;padding:22px;min-width:0}
+h1{margin:0 0 14px;font-weight:600}
+h3{margin:0 0 10px;font-size:15px;font-weight:600}
+button,input,select{font:inherit;border-radius:8px;border:1px solid var(--line);background:#182336;color:var(--text);padding:8px 11px;margin:2px;transition:.2s}
+button{cursor:pointer}
+button:hover{border-color:var(--teal);box-shadow:0 0 14px #5cc8b855}
+.go{background:var(--teal);border-color:var(--teal);color:#06201c;font-weight:600}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;overflow-x:auto;transition:.25s}
+.card:hover{border-color:#5cc8b888;box-shadow:0 0 22px #5cc8b833}
+.grid .card{margin:0}
+.grid .card:hover{transform:translateY(-3px)}
+.link{cursor:pointer}
+.card b.big{display:block;font-size:25px;margin-top:6px}
+table{width:100%;border-collapse:collapse}
+td,th{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
+th{color:var(--mute);font-weight:500}
+tr:hover td{background:#5cc8b80f}
+li{margin:6px 0}
+.g{color:var(--teal)}
+.r{color:var(--coral)}
+.y{color:var(--sand)}
+.due{border-color:var(--sand)}
+@media(max-width:700px){body{display:block}nav{width:auto}nav button{display:inline-block;width:auto}}
+</style>
+</head>
+<body>
+<nav id="nav"></nav>
+<main id="main"></main>
+<script>
+// ---------- helpers ----------
+const $ = id => document.getElementById(id);
+const num = id => Number($(id).value) || 0;
+const money = v => '₹' + Math.round(v).toLocaleString('en-IN');
+const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
+const ymd = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
+const sum = a => a.reduce((s,x) => s + x, 0);
+const card = (t,h) => `<div class="card"><h3>${t}</h3>${h}</div>`;
+const stat = (t,v,c) => `<div class="card">${t}<b class="big ${c}">${v}</b></div>`;
+const table = (head,rows) => `<table><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr>${rows.map(r=>'<tr><td>'+r.join('</td><td>')+'</td></tr>').join('')}</table>`;
+const field = (id,label,type='number') => `<input id="${id}" type="${type}" placeholder="${label}" aria-label="${label}">`;
+
+// ---------- data (saved in this browser) ----------
+const EMPTY = {tx:[], rec:[], loans:[], goals:[], bal:0, scen:[]};
+let S = JSON.parse(JSON.stringify(EMPTY));
+try { Object.assign(S, JSON.parse(localStorage.getItem('finwise') || '{}')); } catch(e) {}
+function save(){
+  try { localStorage.setItem('finwise', JSON.stringify(S)); } catch(e) {}
+}
+
+// ---------- categorization: keyword rules ----------
+const RULES = {
+  Income: /salary|stipend|interest credit|refund|freelance/i,
+  Food: /swiggy|zomato|restaurant|cafe|food/i,
+  Groceries: /grocer|bigbasket|blinkit|dmart|mart/i,
+  Subscriptions: /netflix|spotify|prime|hotstar|youtube|gym/i,
+  EMI: /emi|loan/i,
+  Bills: /electric|rent|recharge|broadband|water|gas|bill/i,
+  Travel: /uber|ola|metro|fuel|petrol|irctc/i,
+  Shopping: /amazon|flipkart|myntra|shop/i,
+  Savings: /sip|mutual|deposit|invest/i
+};
+const category = n => Object.keys(RULES).find(k => RULES[k].test(n)) || 'Other';
+
+// ---------- file import ----------
+function toDate(v){
+  if (v instanceof Date) return ymd(v);
+  const s = String(v).trim();
+  let m = s.match(/^(\d{4})[-\/](\d\d?)[-\/](\d\d?)/);
+  if (m) return ymd(new Date(m[1], m[2]-1, m[3]));
+  m = s.match(/^(\d\d?)[-\/](\d\d?)[-\/](\d{2,4})/); // Indian dd/mm/yyyy
+  if (m) return ymd(new Date(m[3].length === 2 ? '20'+m[3] : m[3], m[2]-1, m[1]));
+  const d = new Date(s);
+  return isNaN(d) ? null : ymd(d);
+}
+const clean = v => Number(String(v).replace(/[^0-9.\-]/g,'')) || 0;
+
+function readRows(rows){
+  const keys = Object.keys(rows[0] || {});
+  const find = re => keys.find(k => re.test(k.trim()));
+  const date = find(/date/i);
+  const desc = find(/desc|narration|merchant|particular|detail|remark|name|payee/i);
+  const amt = find(/amount|amt/i);
+  const dr = find(/debit|withdraw/i);
+  const cr = find(/credit|deposit/i);
+  const type = find(/type|dr.?\/?.?cr/i);
+  const cat = find(/category/i);
+  const bal = find(/balance/i);
+  if (!date || !desc || !(amt || dr || cr)) {
+    alert('Need columns for date, description and amount (or debit/credit). Found: ' + keys.join(', '));
+    return;
+  }
+  const signed = amt && rows.some(r => clean(r[amt]) < 0);
+  let added = [];
+  rows.forEach(r => {
+    const d = toDate(r[date]);
+    const n = String(r[desc]).trim();
+    let a = 0;
+    if (dr || cr) {
+      a = Math.abs(clean(r[cr])) - Math.abs(clean(r[dr]));
+    } else {
+      a = clean(r[amt]);
+      const t = type ? String(r[type]) : '';
+      if (/^(dr|debit|expense)/i.test(t)) a = -Math.abs(a);
+      else if (/^(cr|credit|income)/i.test(t)) a = Math.abs(a);
+      else if (!signed && category(n) !== 'Income') a = -Math.abs(a);
+    }
+    if (d && n && a) {
+      added.push({d, n, a, c: (cat && r[cat]) || category(n), b: bal ? r[bal] : ''});
+    }
+  });
+  const latest = added.filter(t => t.b !== '').sort((x,y) => x.d.localeCompare(y.d)).pop();
+  const newest = S.tx.map(t => t.d).sort().pop() || '';
+  if (latest && latest.d >= newest) S.bal = clean(latest.b);
+  // skip rows already imported earlier
+  const old = new Set(S.tx.map(t => t.d + t.n + t.a));
+  const total = added.length;
+  added = added.filter(t => !old.has(t.d + t.n + t.a));
+  S.tx = S.tx.concat(added);
+  syncRecurring();
+  save();
+  render();
+  alert(`Added ${added.length} new transactions (${total - added.length} already saved). Autopay and Debts are updated.`);
+}
+
+async function importFile(file){
+  try {
+    const wb = XLSX.read(await file.arrayBuffer(), {type:'array', raw:true, cellDates:true});
+    const sheet = wb.Sheets[wb.SheetNames[0]];
+    const rows = /\.json$/i.test(file.name) ? JSON.parse(await file.text()) : XLSX.utils.sheet_to_json(sheet, {defval:''});
+    readRows(rows);
+  } catch(e) {
+    alert('Could not read this file. Use CSV, Excel, TXT or JSON.');
+  }
+}
+
+// ---------- sample data ----------
+function sample(){
+  S = JSON.parse(JSON.stringify(EMPTY));
+  const now = new Date();
+  for (let i = 5; i >= 0; i--) {
+    const add = (day,n,a) => {
+      const d = ymd(new Date(now.getFullYear(), now.getMonth()-i, day));
+      if (d <= ymd(now)) S.tx.push({d, n, a, c: category(n)});
+    };
+    add(1,'Salary',45000);
+    add(3,'House rent',-12000);
+    add(5,'Bike loan EMI',-4200);
+    add(8,'Netflix', i < 2 ? -649 : -499);
+    add(9,'Spotify',-119);
+    add(10,'Gym membership',-1200);
+    add(12,'BigBasket groceries',-3800);
+    add(15,'Electricity bill',-1400 - i*20);
+    add(18,'Swiggy food', i === 0 ? -6500 : -2200);
+    add(22,'Amazon shopping',-2500);
+    add(25,'Uber travel',-1300);
+  }
+  S.bal = 18000;
+  S.loans = [{n:'Bike loan', p:80000, r:12, e:4200}, {n:'Phone loan', p:20000, r:18, e:1800}];
+  S.goals = [{n:'Emergency fund', t:100000, s:25000, m:12}];
+  detect().forEach(x => S.rec.push(x));
+  save();
+  render();
+}
+
+// ---------- analysis engine ----------
+const monthOf = t => t.d.slice(0,7);
+function monthly(){
+  const m = {};
+  S.tx.forEach(t => {
+    const k = monthOf(t);
+    m[k] = m[k] || {inc:0, exp:0, cats:{}};
+    if (t.a > 0) m[k].inc += t.a;
+    else {
+      m[k].exp -= t.a;
+      m[k].cats[t.c] = (m[k].cats[t.c] || 0) - t.a;
+    }
+  });
+  return m;
+}
+// averages over the last 3 full months (all months if there is no history)
+function averages(){
+  const m = monthly();
+  let keys = Object.keys(m).sort().filter(k => k < ymd(new Date()).slice(0,7)).slice(-3);
+  if (!keys.length) keys = Object.keys(m);
+  const n = keys.length || 1;
+  const inc = sum(keys.map(k => m[k].inc)) / n;
+  const exp = sum(keys.map(k => m[k].exp)) / n;
+  return {inc, exp, left: inc - exp};
+}
+// recurring = same name, expense, seen in 2+ months, similar amount
+function detect(){
+  const g = {};
+  S.tx.filter(t => t.a < 0).forEach(t => {
+    const k = t.n.toLowerCase().replace(/[0-9]/g,'').trim();
+    (g[k] = g[k] || []).push(t);
+  });
+  return Object.values(g).map(list => {
+    list.sort((a,b) => a.d.localeCompare(b.d));
+    const last = list[list.length-1];
+    const prev = list[list.length-2];
+    const months = new Set(list.map(monthOf)).size;
+    const fixed = /Subscriptions|EMI|Bills/.test(last.c);
+    if (months < 2 || months < list.length || !fixed) return null;
+    const type = last.c === 'Subscriptions' ? 'Subscription' : last.c === 'EMI' ? 'EMI' : 'Bill';
+    return {n:last.n, a:-last.a, day:Number(last.d.slice(8)), type, every:1, mon:1, used:true, old:-prev.a};
+  }).filter(x => x);
+}
+function nextDue(r){
+  const now = new Date();
+  now.setHours(0,0,0,0);
+  for (let i = 0; i < 25; i++) {
+    const last = new Date(now.getFullYear(), now.getMonth()+i+1, 0).getDate();
+    const d = new Date(now.getFullYear(), now.getMonth()+i, Math.min(r.day,last));
+    if (d >= now && (r.every === 1 || d.getMonth()+1 === r.mon)) return d;
+  }
+  return now;
+}
+const daysTo = d => Math.round((d - new Date().setHours(0,0,0,0)) / 86400000);
+
+// 90-day forecast. extra = what-if values
+function forecast(extra = {}){
+  const av = averages();
+  const fixed = sum(S.rec.map(r => r.a / r.every));
+  const daily = Math.max(0, av.exp - fixed) / 30;
+  const pays = S.tx.filter(t => t.a > 0).sort((a,b) => a.d.localeCompare(b.d));
+  const payday = pays.length ? Number(pays[pays.length-1].d.slice(8)) : 1;
+  let bal = S.bal - (extra.once || 0);
+  let low = bal;
+  let lowDate = ymd(new Date());
+  let short = bal < 0 ? lowDate : '';
+  const points = [];
+  for (let i = 1; i <= 90; i++) {
+    const d = new Date();
+    d.setDate(d.getDate() + i);
+    if (d.getDate() === payday) bal += av.inc;
+    bal -= daily;
+    S.rec.filter(r => !r.cancel).forEach(r => {
+      const end = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
+      if (d.getDate() === Math.min(r.day,end) && (r.every === 1 || d.getMonth()+1 === r.mon)) bal -= r.a;
+    });
+    if (d.getDate() === 5) bal -= extra.emi || 0;
+    if (bal < low) { low = bal; lowDate = ymd(d); }
+    if (bal < 0 && !short) short = ymd(d);
+    points.push({d: ymd(d), bal: Math.round(bal)});
+  }
+  return {points, low, lowDate, short};
+}
+function health(extra = {}){
+  const av = averages();
+  const fileEmi = sum(S.rec.filter(r => r.type === "EMI").map(r => r.a));
+  const emi = Math.max(sum(S.loans.map(l => l.e)), fileEmi) + (extra.emi || 0); // avoid counting twice
+  const inc = av.inc || 1;
+  const rate = (av.left - (extra.emi || 0)) / inc;
+  const dti = emi / inc;
+  const cover = Math.max(0, S.bal - (extra.once || 0) + sum(S.goals.filter(g => /emergency/i.test(g.n)).map(g => g.s))) / (av.exp || 1);
+  const ms = Object.values(monthly());
+  const steady = ms.filter(m => m.inc > m.exp).length / (ms.length || 1);
+  const clamp = x => Math.max(0, Math.min(1,x));
+  const parts = [
+    ['Savings rate', 30*clamp(rate/0.2), 30, `${Math.round(rate*100)}% of income saved (target 20%)`],
+    ['Debt-to-income', 25*clamp((0.5-dti)/0.3), 25, `${Math.round(dti*100)}% goes to EMIs (keep under 20%)`],
+    ['Emergency fund', 25*clamp(cover/6), 25, `${cover.toFixed(1)} months covered (target 6)`],
+    ['Consistency', 20*steady, 20, `${Math.round(steady*100)}% of months you spent less than you earned`]
+  ];
+  return {score: S.tx.length ? Math.round(sum(parts.map(p => p[1]))) : 0, parts};
+}
+// blind spots: unusual rise, duplicates, price change, unused, untracked
+function blindSpots(){
+  const out = [];
+  const m = monthly();
+  const keys = Object.keys(m).sort();
+  const cur = keys.pop();
+  if (cur && keys.length) {
+    Object.entries(m[cur].cats).forEach(([c,v]) => {
+      const avg = sum(keys.map(k => m[k].cats[c] || 0)) / keys.length;
+      if (avg && v > avg*1.3) out.push(`Unusual rise in ${c}: ${money(v)} against a usual ${money(avg)}`);
+    });
+  }
+  const seen = {};
+  S.tx.filter(t => t.a < 0).forEach(t => {
+    const k = t.d + t.n + t.a;
+    if (seen[k]) out.push(`Possible duplicate charge: ${t.n} ${money(-t.a)} on ${t.d}`);
+    seen[k] = 1;
+  });
+  detect().forEach(x => {
+    if (Math.abs(x.a - x.old) > 1) out.push(`${x.n} changed from ${money(x.old)} to ${money(x.a)}`);
+    if (!S.rec.some(r => r.n === x.n)) out.push(`Untracked recurring payment: ${x.n} (${money(x.a)})`);
+  });
+  S.rec.filter(r => !r.used).forEach(r => out.push(`You marked ${r.n} as unused. Cancelling saves ${money(r.a*12/r.every)} a year`));
+  return out.map(esc);
+}
+function alerts(){
+  const list = S.rec.filter(r => !r.cancel).map(r => ({r, days: daysTo(nextDue(r))})).filter(x => x.days <= 7).sort((a,b) => a.days - b.days);
+  const out = list.map(x => `${esc(x.r.n)}: ${money(x.r.a)} ${x.days === 0 ? 'due today' : x.days === 1 ? 'due tomorrow' : 'due in ' + x.days + ' days'}`);
+  const f = forecast();
+  if (S.tx.length && f.short) out.unshift(`<span class="r">Cash shortage expected on ${f.short}. Delay non-essential spends, cancel unused plans or move a due date after payday.</span>`);
+  const load = sum(list.map(x => x.r.a));
+  if (load > S.bal*0.5 && load) out.push(`Heavy week: ${money(load)} of commitments`);
+  return out;
+}
+const bullets = a => a.length ? '<ul><li>' + a.join('</li><li>') + '</li></ul>' : '<p class="g">Nothing to worry about here.</p>';
+
+// ---------- loans ----------
+function payoff(loans, extra, order){
+  const L = loans.map(l => ({...l})).sort(order);
+  const budget = sum(L.map(l => l.e)) + extra;
+  let months = 0;
+  let interest = 0;
+  while (L.some(l => l.p > 0) && months < 600) {
+    let money_ = budget;
+    L.forEach(l => {
+      if (l.p <= 0) return;
+      const i = l.p*l.r/1200;
+      interest += i;
+      l.p += i;
+      const pay = Math.min(l.e, l.p, money_);
+      l.p -= pay;
+      money_ -= pay;
+    });
+    L.forEach(l => {
+      const pay = Math.max(0, Math.min(l.p, money_));
+      l.p -= pay;
+      money_ -= pay;
+    });
+    months++;
+  }
+  return {months: months >= 600 ? 'Never (EMI too low)' : months, interest};
+}
+const emiOf = (p,r,n) => r ? p*(r/1200) / (1 - Math.pow(1+r/1200, -n)) : p/n;
+
+// ---------- pages ----------
+let page = 'Dashboard';
+let charts = [];
+function draw(id,type,labels,sets,click){
+  if (!window.Chart) return;
+  charts.push(new Chart($(id), {type, data:{labels, datasets:sets}, options:{color:'#8fa0b8', onClick:(e,els) => click && els.length && click(els[0].index), onHover:(e,els) => e.native.target.style.cursor = click && els.length ? 'pointer' : 'default', interaction:{mode:'nearest', intersect:false}, elements:{point:{radius:0}, bar:{borderRadius:6}, arc:{borderWidth:0, hoverOffset:14}}}}));
+}
+const PAGES = {
+  Dashboard(){
+    const av = averages();
+    const m = monthly();
+    const keys = Object.keys(m).sort();
+    const k = m[month] ? month : keys[keys.length-1];
+    const cur = m[k] || {inc:0, exp:0, cats:{}};
+    const go = (to,html) => html.replace('class="card"', `class="card link" onclick="page='${to}';render()"`);
+    const h = health();
+    const debt = sum(S.loans.map(l => l.p));
+    const saved = sum(S.goals.map(g => g.s));
+    $('main').innerHTML += `${reminders()}<p>Month: <select onchange="month=this.value;render()">${keys.map(x => `<option ${x===k?'selected':''}>${x}</option>`).join('')}</select></p><div class="grid">${go('Transactions',stat('Income',money(cur.inc),'g'))}${go('Spending',stat('Expenses',money(cur.exp),'r'))}${go('Cash flow',stat('Balance',money(S.bal),''))}${go('Goals',stat('Goal savings',money(saved),'g'))}${go('Debts',stat('Debt',money(debt),'r'))}${go('Health',stat('Health score',h.score+'/100','y'))}</div>
+      <p>Current bank balance: <input type="number" value="${S.bal}" onchange="S.bal=Number(this.value);save();render()"></p>
+      ${card('Alerts',bullets(alerts()))}
+      <div class="grid">${card('Income and expenses','<canvas id="c1"></canvas>')}${card('Spending by category (click a slice)','<canvas id="c2"></canvas>')}</div><div id="drill"></div>
+      ${card('Upcoming payments',table(['Name','Due','Amount'], S.rec.map(r => [nextDue(r),r]).sort((a,b) => a[0]-b[0]).slice(0,6).map(([d,r]) => [esc(r.n),ymd(d),money(r.a)])))}
+      <p>Average monthly surplus: ${money(av.left)}</p>`;
+    draw('c1','bar',keys,[{label:'Income',data:keys.map(k=>m[k].inc),backgroundColor:'#5cc8b8'},{label:'Expenses',data:keys.map(k=>m[k].exp),backgroundColor:'#e08a84'}], i => { month = keys[i]; render(); });
+    draw('c2','doughnut',Object.keys(cur.cats),[{data:Object.values(cur.cats),backgroundColor:['#5cc8b8','#4a9fb5','#6f88c9','#9a86c4','#c4849f','#e08a84','#d9b978','#8fb39a']}], i => drill(Object.keys(cur.cats)[i], k));
+  },
+  Transactions(){
+    $('main').innerHTML += card('Add a transaction', field('td','Date','date') + field('tn','Description','text') + field('ta','Amount (minus for expense)') + '<button class="go" onclick="addTx()">Add transaction</button>')
+      + card('All transactions', '<input placeholder="Search" oninput="rows(this.value)"><button onclick="exportCSV()">Export CSV</button><div id="list"></div>');
+    rows('');
+  },
+  Spending(){
+    const m = monthly();
+    const years = {};
+    Object.keys(m).forEach(k => years[k.slice(0,4)] = (years[k.slice(0,4)] || 0) + m[k].exp);
+    const cats = [...new Set(S.tx.filter(t => t.a < 0).map(t => t.c))];
+    const keys = Object.keys(m).sort().slice(-6);
+    $('main').innerHTML += card('Financial blind spots',bullets(blindSpots()))
+      + card('Month by month',table(['Category',...keys], cats.map(c => [esc(c), ...keys.map(k => money(m[k].cats[c] || 0))])))
+      + card('Year by year',table(['Year','Spent'], Object.entries(years).map(([y,v]) => [y,money(v)])));
+  },
+  Autopay(){
+    const subs = sum(S.rec.filter(r => r.type === 'Subscription').map(r => r.a/r.every));
+    $('main').innerHTML += `<div class="grid">${stat('Subscriptions a month',money(subs),'y')}${stat('Subscriptions a year',money(subs*12),'r')}</div>`
+      + card('Tracked payments', table(['Name','Type','Amount','Next due','In use',''], S.rec.map((r,i) => [esc(r.n),r.type,money(r.a),ymd(nextDue(r)),`<input type="checkbox" ${r.used?'checked':''} onchange="S.rec[${i}].used=this.checked;save();render()">`,del('rec',i)])))
+      + card('Add or find payments', field('rn','Name','text') + field('ra','Amount') + field('rd','Day of month') + '<select id="rt"><option>Subscription</option><option>EMI</option><option>Bill</option></select><select id="re"><option value="1">Monthly</option><option value="12">Yearly</option></select>' + field('rm','Month (1-12, yearly only)') + '<button class="go" onclick="addRec()">Add payment</button><button onclick="track()">Detect from transactions</button><button onclick="Notification.requestPermission().then(notify)">Turn on reminders</button>');
+  },
+  'Cash flow'(){
+    const f = forecast();
+    $('main').innerHTML += `<div class="grid">${stat('Balance in 30 days',money(f.points[29].bal),'g')}${stat('In 90 days',money(f.points[89].bal),'g')}${stat('Lowest, on '+f.lowDate,money(f.low),f.low<0?'r':'y')}</div>` + card('Predicted balance','<canvas id="c3"></canvas>') + card('What to watch',bullets(alerts()));
+    draw('c3','line',f.points.map(p=>p.d),[{label:'Balance',data:f.points.map(p=>p.bal),borderColor:'#5cc8b8', backgroundColor:'#5cc8b822', fill:true}]);
+  },
+  Goals(){
+    const left = averages().left;
+    $('main').innerHTML += card('Savings goals', table(['Goal','Saved','Needed a month','Verdict',''], S.goals.map((g,i) => {
+      const gap = Math.max(0,g.t-g.s);
+      const need = gap/Math.max(1,g.m);
+      const verdict = need <= left ? '<span class="g">Realistic</span>' : left > 0 ? `<span class="y">Try ${Math.ceil(gap/(left*0.8))} months</span>` : '<span class="r">No surplus yet</span>';
+      return [esc(g.n), money(g.s)+' of '+money(g.t), money(need)+' for '+g.m+' months', verdict, del('goals',i)];
+    }))) + card('New goal', field('gn','Goal name','text') + field('gt','Target') + field('gs','Saved so far') + field('gm','Months') + '<button class="go" onclick="addGoal()">Add goal</button>');
+  },
+  Debts(){
+    const x = Number(S.extra || 0);
+    const a = payoff(S.loans.filter(l => l.p), x, (p,q) => q.r-p.r);
+    const b = payoff(S.loans.filter(l => l.p), x, (p,q) => p.p-q.p);
+    const av = averages();
+    $('main').innerHTML += card('Loans', table(['Loan','Outstanding','Rate','EMI','Interest left',''], S.loans.map((l,i) => [esc(l.n),edit(i,'p',l.p),edit(i,'r',l.r),money(l.e),l.p ? money(payoff([l],0,()=>0).interest) : '<span class="y">Enter balance and rate</span>',del('loans',i)])))
+      + card('Repayment strategies', `Extra payment a month: <input type="number" value="${x}" onchange="S.extra=this.value;save();render()">` + table(['Strategy','Months','Total interest'], [['Avalanche (highest rate first)',a.months,money(a.interest)],['Snowball (smallest loan first)',b.months,money(b.interest)]]) + `<p>Surplus after spending: ${money(av.left)} a month. Test a new EMI in the What-if page.</p>`)
+      + card('Add loan', field('ln','Name','text') + field('lp','Outstanding') + field('lr','Yearly rate %') + field('le','EMI') + '<button class="go" onclick="addLoan()">Add loan</button>');
+  },
+  Health(){
+    const h = health();
+    $('main').innerHTML += stat('Your score',h.score+' / 100',h.score>=70?'g':h.score>=40?'y':'r') + card('What affects it', table(['Factor','Points','Why'], h.parts.map(p => [p[0],Math.round(p[1])+' / '+p[2],p[3]]))) + card('Improve first', bullets(h.parts.filter(p => p[1] < p[2]*0.7).map(p => p[0] + ': ' + p[3])));
+  },
+  'What-if'(){
+    $('main').innerHTML += card('Try a decision', field('wn','Scenario name','text') + field('wp','New loan amount') + field('wr','Rate %') + field('wm','Tenure (months)') + field('wo','Purchase or surprise expense') + '<button class="go" onclick="simulate()">Run scenario</button>')
+      + card('Compare scenarios', table(['Scenario','New EMI','Surplus','Lowest balance','Health','Goal months','Verdict'], S.scen.map(s => {
+        const extra = {emi:s.emi, once:s.once};
+        const f = forecast(extra);
+        const left = averages().left - s.emi;
+        const gap = sum(S.goals.map(g => g.t-g.s)) + s.once;
+        return [esc(s.n), money(s.emi), money(left), money(f.low), health(extra).score, left > 0 ? Math.ceil(gap/left) : 'Stalled', f.low >= 0 && left > 0 ? '<span class="g">Affordable</span>' : '<span class="r">Risky</span>'];
+      })) + '<button onclick="S.scen=[];save();render()">Clear scenarios</button>');
+  },
+  Assistant(){
+    $('main').innerHTML += card('Ask about your money', '<div id="chat"><p>Ask about spending, bills, savings, debt, risk or "can I afford 20000?"</p></div>' + field('q','Your question','text') + '<button class="go" onclick="ask()">Ask</button>');
+    $('q').onkeydown = e => { if (e.key === 'Enter') ask(); };
+  }
+};
+
+// ---------- actions ----------
+const edit = (i,k,v) => `<input type="number" style="width:100px" value="${v}" onchange="S.loans[${i}].${k}=Number(this.value);save();render()">`;
+let month = '';
+// click a slice to see its transactions
+function drill(cat,k){
+  const list = S.tx.filter(t => t.c === cat && monthOf(t) === k && t.a < 0);
+  $('drill').innerHTML = card(esc(cat) + ' in ' + k, table(['Date','Description','Amount'], list.map(t => [t.d, esc(t.n), money(-t.a)])));
+}
+function reminders(){
+  return S.rec.map((r,i) => ({r,i,days:daysTo(nextDue(r))})).filter(x => !x.r.cancel && x.days <= 1).map(x => `<div class="card due">${esc(x.r.n)} (${money(x.r.a)}) renews ${x.days ? 'tomorrow' : 'today'}.
+    <button onclick="this.parentNode.remove()">Let it happen</button><button onclick="S.rec[${x.i}].cancel=true;save();render()">I will cancel it</button></div>`).join('');
+}
+const del = (list,i) => `<button onclick="S.${list}.splice(${i},1);save();render()">Delete</button>`;
+function rows(q){
+  const list = S.tx.map((t,i) => [t,i]).filter(([t]) => (t.n+t.c+t.d).toLowerCase().includes(q.toLowerCase())).sort((a,b) => b[0].d.localeCompare(a[0].d)).slice(0,200);
+  $('list').innerHTML = table(['Date','Description','Category','Amount',''], list.map(([t,i]) => [t.d, esc(t.n), `<select onchange="S.tx[${i}].c=this.value;save()">${[...new Set([t.c,...Object.keys(RULES),'Other'])].map(c => `<option ${c===t.c?'selected':''}>${esc(c)}</option>`).join('')}</select>`, `<span class="${t.a>0?'g':'r'}">${money(t.a)}</span>`, del('tx',i)]));
+}
+function addTx(){
+  const d = $('td').value;
+  const n = $('tn').value;
+  const a = num('ta');
+  if (!d || !n || !a) return alert('Fill date, description and amount');
+  S.tx.push({d, n, a, c: category(n)});
+  S.bal += a;
+  save();
+  render();
+}
+function addRec(){
+  if (!$('rn').value || !num('ra') || !num('rd')) return alert('Fill name, amount and day');
+  S.rec.push({n:$('rn').value, a:num('ra'), day:num('rd'), type:$('rt').value, every:num('re'), mon:num('rm') || 1, used:true});
+  save();
+  render();
+}
+function syncRecurring(){
+  detect().forEach(x => {
+    const old = S.rec.find(r => r.n === x.n);
+    if (old) old.a = x.a;
+    else S.rec.push(x);
+    if (x.type !== 'EMI') return;
+    const loan = S.loans.find(l => l.n === x.n);
+    if (loan) loan.e = x.a;
+    else S.loans.push({n:x.n, p:0, r:0, e:x.a});
+  });
+}
+function track(){
+  syncRecurring();
+  save();
+  render();
+}
+function addGoal(){
+  if (!$('gn').value || !num('gt')) return alert('Fill goal name and target');
+  S.goals.push({n:$('gn').value, t:num('gt'), s:num('gs'), m:num('gm') || 12});
+  save();
+  render();
+}
+function addLoan(){
+  if (!$('ln').value || !num('lp') || !num('le')) return alert('Fill name, outstanding and EMI');
+  S.loans.push({n:$('ln').value, p:num('lp'), r:num('lr'), e:num('le')});
+  save();
+  render();
+}
+function simulate(){
+  const emi = num('wp') ? emiOf(num('wp'), num('wr'), num('wm') || 12) : 0;
+  S.scen.push({n:$('wn').value || 'Scenario ' + (S.scen.length+1), emi, once:num('wo')});
+  save();
+  render();
+}
+function exportCSV(){
+  const lines = ['date,description,amount,category', ...S.tx.map(t => [t.d, '"'+t.n.replace(/"/g,'""')+'"', t.a, t.c].join(','))];
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([lines.join('\n')], {type:'text/csv'}));
+  a.download = 'finwise.csv';
+  a.click();
+}
+// assistant: answers from your own numbers (rule based)
+function ask(){
+  const q = $('q').value.toLowerCase();
+  if (!q) return;
+  const av = averages();
+  const amount = Number((q.replace(/,/g,'').match(/\d+/) || [0])[0]);
+  let ans;
+  if (/afford/.test(q) && amount) {
+    const f = forecast({once:amount});
+    ans = f.low >= 0 ? `Yes. Your lowest balance would be ${money(f.low)}.` : `Not safely. You would go short on ${f.short}.`;
+  }
+  else if (/bill|due|sub|upcoming|autopay/.test(q)) ans = bullets(alerts());
+  else if (/risk|short|blind/.test(q)) ans = bullets([...alerts(), ...blindSpots()]);
+  else if (/debt|loan|emi/.test(q)) ans = `You owe ${money(sum(S.loans.map(l=>l.p)))} with EMIs of ${money(sum(S.loans.map(l=>l.e)))}. Pay the highest rate first.`;
+  else if (/sav|budget|goal/.test(q)) ans = `Your surplus is about ${money(av.left)}. A starting budget: needs ${money(av.inc*0.5)}, wants ${money(av.inc*0.3)}, savings ${money(av.inc*0.2)}.`;
+  else if (/spen|expense|where/.test(q)) {
+    const total = {};
+    S.tx.filter(t => t.a < 0).forEach(t => total[t.c] = (total[t.c] || 0) - t.a);
+    ans = 'Your biggest categories:' + bullets(Object.entries(total).sort((a,b) => b[1]-a[1]).slice(0,3).map(([c,v]) => esc(c)+' '+money(v)));
+  }
+  else ans = `Income ${money(av.inc)}, expenses ${money(av.exp)}, health score ${health().score}/100.`;
+  $('chat').innerHTML += `<p class="y">You: ${esc(q)}</p><div>${ans}</div>`;
+  $('q').value = '';
+}
+// reminder 24 hours before a payment (while the app is open)
+function notify(){
+  if (!window.Notification || Notification.permission !== 'granted') return;
+  S.rec.filter(r => !r.cancel && daysTo(nextDue(r)) === 1).forEach(r => new Notification('FinWise: ' + r.n + ' ' + money(r.a) + ' due tomorrow'));
+}
+
+// ---------- render ----------
+function render(){
+  charts.forEach(c => c.destroy());
+  charts = [];
+  $('nav').innerHTML = '<h2>FinWise</h2>' + Object.keys(PAGES).map(p => `<button class="${p===page?'on':''}" onclick="page='${p.replace("'","")}';render()">${p}</button>`).join('');
+  $('main').innerHTML = `<h1>${page}</h1><label class="card" style="display:block">Import a bank or UPI statement (CSV, Excel, TXT, JSON) <input type="file" accept=".csv,.xlsx,.xls,.txt,.json,.tsv" onchange="importFile(this.files[0])"><button class="go" onclick="sample()">Load sample data</button><button onclick="if(confirm('Erase all data?')){S=JSON.parse(JSON.stringify(EMPTY));save();render()}">Reset</button></label>`;
+  PAGES[page]();
+}
+render();
+notify();
+setInterval(notify, 3600000);
+</script>
+</body>
+</html>
