@@ -1,64 +1,185 @@
-# FinWise Phase 1 — Authentication and Database Reliability
 
-This patch is designed for the existing FinWise Node.js + SQLite application. It does not change the frontend, financial calculations, reminders implementation, or teammate feature modules.
+# FinWise – Smart Personal Finance Management Platform
 
-## Files in this patch
+## About FinWise
+- FinWise is a smart personal finance management platform designed to help individuals understand, manage, and improve their financial well-being.
+- Brings income, expenses, savings, debts, recurring payments, and financial goals together in one platform.
+- Goes beyond basic expense tracking by identifying spending patterns, highlighting potential financial risks, and providing insights for better financial decisions.
+- Helps users gain better control over their money through financial analysis, forecasting, and personalised recommendations.
 
-| Patch file          | Destination in FinWise | Action                |
-| ------------------- | ---------------------- | --------------------- |
-| `db.js`             | `db.js`                | Add new file          |
-| `auth.js`           | `auth.js`              | Replace existing file |
-| `server.js`         | `server.js`            | Replace existing file |
-| `test/auth.test.js` | `test/auth.test.js`    | Add new file          |
+## Problem Statement
+- Individuals often manage their finances across multiple applications, spreadsheets, and manual records.
+- Lack of a unified financial overview makes it difficult to understand spending behaviour and financial commitments.
+- Recurring subscriptions, EMIs, and upcoming payments can go unnoticed, leading to unnecessary expenses and missed payments.
+- Limited visibility into future cash flow makes financial planning and saving more challenging.
+- FinWise addresses these challenges through a unified platform that transforms financial data into meaningful insights and actionable recommendations.
 
-No new npm package is required. The existing project requires Node.js `>=22.13.0`.
+## Key Features
 
-## Before applying
+### 1. Financial Dashboard
+- Provides a consolidated overview of the user's financial position.
+- Displays income, expenses, available balance, and savings.
+- Presents important financial information through visual summaries and charts.
 
-1. Stop the running FinWise server.
-2. Make a copy of the complete project folder.
-3. Back up `data/finwise.sqlite` (or the database file configured through `DATA_DIR`).
-4. Do not delete or recreate the existing database. The migration is designed to preserve the existing `users`, `sessions`, `trackers`, and tracker JSON data.
+### 2. Transaction Management
+- Allows users to record and manage income and expenses.
+- Supports transaction categorisation.
+- Provides transaction search and filtering.
+- Supports importing financial records through CSV, Excel, TXT, and JSON files.
+- Allows transaction data to be exported in CSV format.
 
-## Apply
+### 3. Spending Analysis
+- Analyses spending patterns across different categories.
+- Provides month-wise and year-wise spending comparisons.
+- Identifies unusual increases in expenses.
+- Highlights possible duplicate transactions.
+- Detects changes in recurring payment amounts.
+- Identifies potentially unnecessary or unused recurring expenses.
 
-Copy the four files to the destinations in the table above. Keep all other existing files unchanged.
+### 4. Smart Cash Flow Forecasting
+- Estimates future account balances using existing financial records.
+- Provides a 90-day cash flow projection.
+- Highlights potential cash shortages.
+- Identifies periods with higher financial commitments.
+- Helps users understand how upcoming expenses may affect their available balance.
 
-## Run
+### 5. Savings Goals
+- Allows users to create and manage financial savings goals.
+- Tracks progress towards individual goals.
+- Analyses savings capacity based on available financial surplus.
+- Helps users understand the time and amount required to achieve their targets.
 
-From the FinWise project root:
+### 6. Debt and EMI Management
+- Provides an overview of existing loans and financial liabilities.
+- Analyses EMI commitments and repayment requirements.
+- Calculates relevant loan and repayment metrics.
+- Helps users understand their debt burden and repayment position.
 
+### 7. Recurring Payments and Autopay Management
+- Tracks recurring expenses such as subscriptions, bills, and EMIs.
+- Identifies recurring payments from transaction history.
+- Monitors upcoming payment and renewal dates.
+- Provides reminders for upcoming financial commitments.
+- Highlights unused subscriptions and potential savings from cancelling them.
+- Supports browser-based and email reminder functionality.
+
+### 8. Financial Health Analysis
+- Evaluates the user's financial position using available financial data.
+- Generates a financial health score.
+- Provides insights into spending, savings, debt, and financial commitments.
+- Helps users identify areas that require financial improvement.
+
+### 9. What-If Financial Simulator
+- Allows users to evaluate hypothetical financial decisions.
+- Simulates the impact of additional loans and unexpected expenses.
+- Estimates changes in EMIs, available surplus, and future cash flow.
+- Helps users assess the potential affordability and financial risks of a decision before committing to it.
+
+### 10. Financial Assistant
+- Provides a built-in assistant for financial queries.
+- Answers questions using the user's available financial records.
+- Provides insights into expenses, savings, debts, upcoming payments, and financial risks.
+- Offers basic budgeting suggestions and affordability assessments.
+
+## Technology Stack
+
+### Frontend
+- HTML5 – Application structure.
+- CSS3 – Styling and responsive interface.
+- JavaScript – Client-side functionality and financial interactions.
+- Chart.js – Financial data visualisation.
+- SheetJS – Spreadsheet file import functionality.
+
+### Backend
+- Node.js – Server-side runtime environment.
+- Native Node.js HTTP module – Backend server and API handling.
+- SQLite – Database management and persistent storage.
+- JavaScript – Financial calculations, data processing, and application logic.
+
+### Security
+- User registration and authentication.
+- Password hashing instead of plaintext password storage.
+- Server-side session management.
+- Login rate limiting.
+- User-specific financial data storage.
+- Secure session cookie handling for HTTPS deployments.
+
+## System Requirements
+- Node.js version 22.13.0 or higher.
+- npm.
+- Modern web browser.
+- Internet connection for externally loaded chart and spreadsheet libraries.
+
+## Installation and Setup
+
+### 1. Clone the Repository
 ```bash
-node --version
-npm test
+git clone https://github.com/Selina-07/Finwise_tech.git
+```
+
+### 2. Navigate to the Project Directory
+```bash
+cd Finwise_tech
+```
+
+### 3. Start the Application
+```bash
 npm start
 ```
 
-The Node version must be at least `22.13.0`.
+### 4. Access FinWise
+- Open the following URL in your browser:
+  - http://localhost:8787
+- Register a new account or log in using your existing credentials.
+- Start managing your finances through the dashboard.
 
-Open `http://127.0.0.1:8787` unless a different `PORT` is configured.
+## Running Tests
+- Execute the following command to run the project's automated tests:
+```bash
+npm test
+```
 
-## Phase 1 checks
+## Project Structure
+- `finwise.html` – Main application interface.
+- `login.html` – Login and registration interface.
+- `login.css` – Authentication page styling.
+- `login.js` – Authentication interface functionality.
+- `dashboard.css` – Main dashboard styling.
+- `dashboard.js` – Dashboard and financial data handling.
+- `finance.js` – Core financial calculations and analysis.
+- `cashflow-page.js` – Cash flow forecasting functionality.
+- `goals.js` – Savings goal calculations and analysis.
+- `goals-page.js` – Savings goals interface.
+- `debt.js` – Debt and EMI calculations.
+- `debts-page.js` – Debt management interface.
+- `health-page.js` – Financial health analysis interface.
+- `reminders.js` – Recurring payment and reminder services.
+- `reminder-settings.js` – Reminder configuration interface.
+- `auth.js` – User authentication and session management.
+- `db.js` – SQLite database initialisation and management.
+- `server.js` – Backend server and API endpoints.
+- `storage.js` – Client-side financial data storage utilities.
+- `assets/` – Application assets and font resources.
 
-The new `test/auth.test.js` checks:
+## Project Objectives
+- Simplify personal financial management through a unified platform.
+- Encourage informed spending and saving decisions.
+- Improve awareness of recurring financial commitments.
+- Identify potential financial risks before they become problems.
+- Support better financial planning through forecasting and simulations.
+- Promote responsible financial habits and long-term financial well-being.
 
-- Password hashes are stored instead of plaintext passwords.
-- Registration creates a session cookie with the expected security attributes.
-- Login rate limits survive recreation of the authentication service.
-- The 15-minute login attempt window resets.
-- Logout revokes the server-side session.
-- Re-running the database initializer preserves existing user and tracker records.
+## Future Scope
+- Integration with banking APIs for automated transaction synchronisation.
+- Advanced AI-powered financial recommendations.
+- Improved fraud and suspicious transaction detection.
+- Personalised budgeting strategies based on spending behaviour.
+- Enhanced financial forecasting using historical trends.
+- Integration with additional financial services and payment platforms.
 
-The existing project test suite must also pass. In particular, review `test/dashboard.test.js`, `test/reminders.test.js`, `test/debt.test.js`, `test/goals.test.js`, `test/health.test.js`, and `test/client.test.js` for regressions.
+## Contributors
+- Selina & Co
+- Developed as a collaborative fintech project.
 
-## Important limitations / deployment notes
-
-- SQLite WAL mode improves local file-backed reader/writer behaviour; it does not make SQLite a distributed database for multiple application hosts sharing an arbitrary network filesystem.
-- The login limiter is persisted in SQLite and keyed by a hash of the client address and normalized email. Deployments behind a reverse proxy must configure a trusted proxy/network boundary correctly. This server intentionally does not trust arbitrary `X-Forwarded-For` headers.
-- HTTPS deployments must set `PUBLIC_URL` to the public HTTPS origin so the session cookie receives the `Secure` attribute.
-- This phase does not implement password reset, email-based account recovery, MFA, or encryption-at-rest. Those require separate product and operational decisions.
-- Do not expose the SQLite database directory as a static web directory or commit database files or secrets.
-
-## Rollback
-
-Stop the server, restore the backed-up `auth.js` and `server.js`, remove the added `db.js` and `test/auth.test.js`, and restore the database backup if you need to roll back schema changes. Keep the database backup until the new version has been tested with real project data.
+## Repository
+- GitHub: https://github.com/Selina-07/Finwise_tech
