@@ -99,10 +99,13 @@ const Finance = (() => {
     ];
     const points = parts.map(p => Math.round(p[1]));
 
+    const points = parts.map(p => Math.round(p[1]));
+
     return {
-    score: state.tx.length ? sum(points) : 0,
-    parts
+      score: state.tx.length ? sum(points) : 0,
+      parts
     };
+
   }
 
   return {empty, validDate, validState, summarize, health};
