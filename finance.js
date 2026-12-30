@@ -98,7 +98,14 @@ const Finance = (() => {
         inc ? `Cut about ${money(optional - 0.3 * inc)} a month from food, shopping or subscriptions` : 'Add your income transactions']
     ];
     const points = parts.map(p => Math.round(p[1]));
-    return {score: state.tx.length ? sum(points) : 0, parts};
+
+    const points = parts.map(p => Math.round(p[1]));
+
+    return {
+      score: state.tx.length ? sum(points) : 0,
+      parts
+    };
+
   }
 
   return {empty, validDate, validState, summarize, health};

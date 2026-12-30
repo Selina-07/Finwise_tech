@@ -79,7 +79,8 @@ function renderShell() {
       </div>
       <div class="controls">
         ${page === 'Dashboard' ? monthPicker() : ''}
-        <button class="import" onclick="openImport()" aria-label="Import statement">${icon('upload',18)}<span>Import</span></button>
+        ${page === 'Autopay' ? `<button class="go" onclick="paymentEditor()">${icon('plus',19)}Add payment</button>`
+          : `<button class="import" onclick="openImport()" aria-label="Import statement">${icon('upload',18)}<span>Import</span></button>`}
         ${page === 'Dashboard' ? `<button class="go" onclick="quickAdd()" aria-label="Add transaction">${icon('plus',19)}<span>Add<span class="full-label"> transaction</span></span></button>` : ''}
         <button class="bell ${alerts().length ? 'has-alerts' : ''}" aria-label="Alerts" title="Alerts" onclick="openAlerts()">${icon('bell')}</button>
       </div>

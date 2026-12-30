@@ -22,6 +22,8 @@ const files = new Map([
   ["/health-page.js", "health-page.js"],
   ["/goals.js", "goals.js"],
   ["/goals-page.js", "goals-page.js"],
+  ["/autopay-page.js", "autopay-page.js"],
+  ["/cashflow-page.js", "cashflow-page.js"],
   ["/reminder-settings.js", "reminder-settings.js"],
   ["/login", "login.html"],
   ["/register", "login.html"],

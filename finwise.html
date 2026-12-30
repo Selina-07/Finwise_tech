@@ -107,12 +107,11 @@ function readRows(rows){
   const total = added.length;
   added = added.filter(t => !old.has(t.d + t.n + t.a));
   S.tx = S.tx.concat(added);
-  syncRecurring();
   month = '';
   save();
   $('dialog').close();
   render();
-  alert(`Added ${added.length} new transactions (${total - added.length} already saved). Autopay and Debts are updated.`);
+  alert(`Added ${added.length} new transactions (${total - added.length} already saved). Autopay and Debts are unchanged.`);
 }
 
 // Only request the existing external libraries for features that need them.
@@ -166,21 +165,19 @@ function detect(){
   }).filter(x => x);
 }
 function nextDue(r){
-  const now = new Date();
-  now.setHours(0,0,0,0);
-  for (let i = 0; i < 25; i++) {
-    const last = new Date(now.getFullYear(), now.getMonth()+i+1, 0).getDate();
-    const d = new Date(now.getFullYear(), now.getMonth()+i, Math.min(r.day,last));
-    if (d >= now && (r.every === 1 || d.getMonth()+1 === r.mon) && !Debt.isPaid(S, r, ymd(d).slice(0,7))) return d;
+  let due = Finance.nextPaymentDate(r, ymd(new Date()));
+  while (Debt.isPaid(S, r, due.slice(0,7))) {
+    due = Finance.nextPaymentDate(r, Finance.addDays(due, 1));
   }
-  return now;
+  return new Date(due + 'T00:00:00');
 }
 const daysTo = d => Math.round((d - new Date().setHours(0,0,0,0)) / 86400000);
 
 // 90-day forecast. extra = what-if values
 function forecast(extra = {}){
   const av = averages();
-  const fixed = sum(S.rec.map(r => r.a / r.every));
+  const today = ymd(new Date());
+  const fixed = sum(S.rec.filter(r => !r.cancel).map(r => Finance.annualCost(r, today) / 12));
   const daily = Math.max(0, av.exp - fixed) / 30;
   const pays = S.tx.filter(t => t.a > 0).sort((a,b) => a.d.localeCompare(b.d));
   const payday = pays.length ? Number(pays[pays.length-1].d.slice(8)) : 1;
@@ -194,10 +191,7 @@ function forecast(extra = {}){
     d.setDate(d.getDate() + i);
     if (d.getDate() === payday) bal += av.inc;
     bal -= daily;
-    S.rec.filter(r => !r.cancel).forEach(r => {
-      const end = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
-      if (d.getDate() === Math.min(r.day,end) && (r.every === 1 || d.getMonth()+1 === r.mon) && !Debt.isPaid(S, r, ymd(d).slice(0,7))) bal -= r.a;
-    });
+    for (const payment of paymentsOn(ymd(d))) bal -= payment.a;
     if (d.getDate() === 5) bal -= extra.emi || 0;
     if (bal < low) { low = bal; lowDate = ymd(d); }
     if (bal < 0 && !short) short = ymd(d);
@@ -225,9 +219,8 @@ function blindSpots(){
   });
   detect().forEach(x => {
     if (Math.abs(x.a - x.old) > 1) out.push(`${x.n} changed from ${money(x.old)} to ${money(x.a)}`);
-    if (!S.rec.some(r => r.n === x.n)) out.push(`Untracked recurring payment: ${x.n} (${money(x.a)})`);
   });
-  S.rec.filter(r => !r.used).forEach(r => out.push(`You marked ${r.n} as unused. Cancelling saves ${money(r.a*12/r.every)} a year`));
+  S.rec.filter(r => !r.cancel && !r.used).forEach(r => out.push(`You marked ${r.n} as unused. Cancelling saves ${money(Finance.annualCost(r, ymd(new Date())))} over the next year`));
   return out.map(esc);
 }
 function alerts(){
@@ -274,14 +267,7 @@ const PAGES = {
       + card('Month by month',table(['Category',...keys], cats.map(c => [esc(c), ...keys.map(k => money(m[k].cats[c] || 0))])))
       + card('Year by year',table(['Year','Spent'], Object.entries(years).map(([y,v]) => [y,money(v)])));
   },
-  Autopay(){
-    const subs = sum(S.rec.filter(r => r.type === 'Subscription').map(r => r.a/r.every));
-    $('main').innerHTML += `<div class="grid">${stat('Subscriptions a month',money(subs),'y')}${stat('Subscriptions a year',money(subs*12),'r')}</div>`
-      + '<section class="card email-reminders" id="email-reminders" aria-label="Email reminders"></section>'
-      + card('Tracked payments', table(['Name','Type','Amount','Next due','In use',''], S.rec.map((r,i) => [esc(r.n),r.type,money(r.a),ymd(nextDue(r)),`<input type="checkbox" ${r.used?'checked':''} onchange="S.rec[${i}].used=this.checked;save();render()">`,del('rec',i)])))
-      + card('Add or find payments', field('rn','Name','text') + field('ra','Amount') + field('rd','Day of month') + '<select id="rt"><option>Subscription</option><option>EMI</option><option>Bill</option></select><select id="re"><option value="1">Monthly</option><option value="12">Yearly</option></select>' + field('rm','Month (1-12, yearly only)') + '<button class="go" onclick="addRec()">Add payment</button><button onclick="track()">Detect from transactions</button><button onclick="enableBrowserReminders()">Turn on browser reminders</button>');
-    loadEmailReminders();
-  },
+  Autopay(){ renderAutopay(); },
   'Cash flow'(){
     const f = forecast();
     $('main').innerHTML += `<div class="grid">${stat('Balance in 30 days',money(f.points[29].bal),'g')}${stat('In 90 days',money(f.points[89].bal),'g')}${stat('Lowest, on '+f.lowDate,money(f.low),f.low<0?'r':'y')}</div>` + card('Predicted balance','<canvas id="c3"></canvas>') + card('What to watch',bullets(alerts()));
@@ -340,34 +326,6 @@ function addTx(){
   save();
   render();
 }
-function addRec(){
-  if (!$('rn').value.trim() || num('ra') <= 0) return alert('Enter a payment name and a positive amount.');
-  if (!Number.isInteger(num('rd')) || num('rd') < 1 || num('rd') > 31) return alert('Enter a due day from 1 to 31.');
-  if (num('re') === 12 && (!Number.isInteger(num('rm')) || num('rm') < 1 || num('rm') > 12)) {
-    return alert('Enter the yearly renewal month from 1 to 12.');
-  }
-  S.rec.push({n:$('rn').value, a:num('ra'), day:num('rd'), type:$('rt').value, every:num('re'), mon:num('rm') || 1, used:true});
-  save();
-  render();
-}
-function syncRecurring(){
-  detect().forEach(x => {
-    const emi = x.type === 'EMI';
-    const loan = emi && S.loans.find(l => Debt.key(l.n) === Debt.key(x.n));
-    if (loan && loan.closed) return;
-    const old = emi ? Debt.linked(S, x) : S.rec.find(r => r.n === x.n);
-    if (old) old.a = x.a;
-    else S.rec.push(x);
-    if (!emi) return;
-    if (loan) loan.e = x.a;
-    else S.loans.push({n:x.n, p:0, r:0, e:x.a});
-  });
-}
-function track(){
-  syncRecurring();
-  save();
-  render();
-}
 function simulate(){
   const emi = num('wp') ? emiOf(num('wp'), num('wr'), num('wm') || 12) : 0;
   S.scen.push({n:$('wn').value || 'Scenario ' + (S.scen.length+1), emi, once:num('wo')});
@@ -410,10 +368,16 @@ async function enableBrowserReminders(){
   if (await Notification.requestPermission() === 'granted') notify();
   else alert('Browser notifications are off. You can still use subscription emails.');
 }
-// Browser reminders only run while the app is open.
+// Hourly checks should show a given renewal just once while this tab stays open.
+const notified = new WeakMap();
 function notify(){
   if (!window.Notification || Notification.permission !== 'granted') return;
-  S.rec.filter(r => !r.cancel && daysTo(nextDue(r)) === 1).forEach(r => new Notification('FinWise: ' + r.n + ' ' + money(r.a) + ' due tomorrow'));
+  const tomorrow = Finance.addDays(ymd(new Date()), 1);
+  for (const r of S.rec) {
+    if (r.cancel || notified.get(r) === tomorrow || ymd(nextDue(r)) !== tomorrow) continue;
+    new Notification('FinWise: ' + r.n + ' ' + money(r.a) + ' due tomorrow');
+    notified.set(r, tomorrow);
+  }
 }
 
 // ---------- render ----------
@@ -430,6 +394,7 @@ function render(){
 <script src="health-page.js"></script>
 <script src="goals-page.js"></script>
 <script src="cashflow-page.js"></script>
+<script src="autopay-page.js"></script>
 <script src="reminder-settings.js"></script>
 <script>
 initialize();
