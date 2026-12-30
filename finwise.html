@@ -8,6 +8,7 @@
 <link rel="stylesheet" href="dashboard.css">
 <script src="finance.js"></script>
 <script src="debt.js"></script>
+<script src="goals.js"></script>
 </head>
 <body>
 <button class="scrim" aria-label="Close navigation" onclick="toggleNav(false)"></button>
@@ -284,15 +285,7 @@ const PAGES = {
     $('main').innerHTML += `<div class="grid">${stat('Balance in 30 days',money(f.points[29].bal),'g')}${stat('In 90 days',money(f.points[89].bal),'g')}${stat('Lowest, on '+f.lowDate,money(f.low),f.low<0?'r':'y')}</div>` + card('Predicted balance','<canvas id="c3"></canvas>') + card('What to watch',bullets(alerts()));
     draw('c3','line',f.points.map(p=>p.d),[{label:'Balance',data:f.points.map(p=>p.bal),borderColor:'#5cc8b8', backgroundColor:'#5cc8b822', fill:true}]);
   },
-  Goals(){
-    const left = averages().left;
-    $('main').innerHTML += card('Savings goals', table(['Goal','Saved','Needed a month','Verdict',''], S.goals.map((g,i) => {
-      const gap = Math.max(0,g.t-g.s);
-      const need = gap/Math.max(1,g.m);
-      const verdict = need <= left ? '<span class="g">Realistic</span>' : left > 0 ? `<span class="y">Try ${Math.ceil(gap/(left*0.8))} months</span>` : '<span class="r">No surplus yet</span>';
-      return [esc(g.n), money(g.s)+' of '+money(g.t), money(need)+' for '+g.m+' months', verdict, del('goals',i)];
-    }))) + card('New goal', field('gn','Goal name','text') + field('gt','Target') + field('gs','Saved so far') + field('gm','Months') + '<button class="go" onclick="addGoal()">Add goal</button>');
-  },
+  Goals(){}, // replaced in goals-page.js
   Debts(){}, // replaced in debts-page.js
   Health(){}, // replaced in health-page.js
   'What-if'(){
@@ -369,12 +362,6 @@ function track(){
   save();
   render();
 }
-function addGoal(){
-  if (!$('gn').value || !num('gt')) return alert('Fill goal name and target');
-  S.goals.push({n:$('gn').value, t:num('gt'), s:num('gs'), m:num('gm') || 12});
-  save();
-  render();
-}
 function simulate(){
   const emi = num('wp') ? emiOf(num('wp'), num('wr'), num('wm') || 12) : 0;
   S.scen.push({n:$('wn').value || 'Scenario ' + (S.scen.length+1), emi, once:num('wo')});
@@ -430,6 +417,7 @@ function render(){
 <script src="dashboard.js"></script>
 <script src="debts-page.js"></script>
 <script src="health-page.js"></script>
+<script src="goals-page.js"></script>
 <script>
 initialize();
 </script>

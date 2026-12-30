@@ -38,6 +38,10 @@ The Debts page records loans, marks each month's EMI as paid (splitting it into 
 
 The Health page scores five factors out of 100: savings rate (25), debt-to-income (25), emergency fund (20), savings consistency (15) and spending habits (15). It lists current risks, suggests improvements and saves one score a month so progress can be compared. `GET /api/health` returns the score, factors and saved history. The score is a guide based on simple rules, not financial advice.
 
+### Savings goal tracker
+
+The Goals page records money saved towards each goal, works out the monthly amount still needed, and checks all goals against the monthly surplus, giving the nearest deadline first call on it. Goals that do not fit get a longer suggested timeline. Adding savings does not change the bank balance. `GET /api/goals` returns the same analysis.
+
 The sections below describe the broader project and planned features.
 
 ## 1. Project Overview
