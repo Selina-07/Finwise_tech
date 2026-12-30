@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<!-- Design adapted from WealthWise (c) 2026 Son Nguyen, MIT License. See THIRD_PARTY_NOTICES.md -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Sign In · FinWise</title>
+<link rel="stylesheet" href="/login.css">
+</head>
+<body>
+<div class="glow a"></div><div class="glow b"></div><div class="glow c"></div><div class="grid-bg"></div>
+<button type="button" id="theme" aria-label="Toggle theme">◐</button>
+<div class="brand">
+  <span class="mark"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M20 8V5H5a2 2 0 0 0 0 4h15v11H5a2 2 0 0 1-2-2V7M16 14h.1"/></svg></span>
+  FinWise
+</div>
+<main class="card">
+  <h1 id="title">Welcome back</h1>
+  <p id="subtitle" class="muted">Sign in to your account to continue</p>
+  <form id="form" novalidate>
+    <label class="register-only">Full name<input id="name" autocomplete="name" placeholder="Your name"></label>
+    <label>Email<input id="email" type="email" autocomplete="email" placeholder="you@example.com" required></label>
+    <label>Password
+      <span class="field"><input id="password" type="password" placeholder="Enter your password" required>
+      <button type="button" data-show="password">Show</button></span>
+    </label>
+    <div class="register-only">
+      <div class="meter"><i id="strength"></i></div>
+      <ul id="rules"></ul>
+    </div>
+    <label class="register-only">Confirm password
+      <span class="field"><input id="confirm" type="password" autocomplete="new-password" placeholder="Re-enter your password">
+      <button type="button" data-show="confirm">Show</button></span>
+    </label>
+    <p id="error" role="alert"></p>
+    <button id="submit" class="primary">Sign in</button>
+  </form>
+  <p class="muted foot"><span id="ask">Don't have an account?</span> <a id="switch" href="/register">Create one</a></p>
+</main>
+<script src="/login.js"></script>
+</body>
+</html>

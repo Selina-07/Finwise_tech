@@ -14,17 +14,19 @@ node server.js
 
 Open [FinWise on this computer](http://127.0.0.1:8787/). The server listens on the loopback interface. Set the `PORT` environment variable to change the port. Run `node --test` to check the dashboard and API.
 
-On first use, FinWise shows a sample tracker in memory. Select **Use my data** to start empty, import a statement, or restore a backup. Adding your first transaction or setting your bank balance also starts a personal tracker. **Manage data** contains backup, restore, sample data, and reset controls.
+Create an account on first use. Each account has its own tracker, which starts empty. Add transactions, set your bank balance or import a statement. **Manage data** contains backup, restore and reset controls.
+
+To deploy, set `PUBLIC_URL` to your HTTPS address and `DATA_DIR` to a folder on a persistent disk.
 
 ### Moving existing data
 
-Opening `finwise.html` directly still uses the original browser storage. Keep the JavaScript, CSS, and `assets` files beside it. To move records from that version to SQLite, open the file in the same browser and profile you used before. Choose **Manage data → Download backup**. Then open the local server and choose **Manage data → Restore backup**. This includes goals, loans, recurring payments, scenarios and balances alongside transactions. If the browser already has records at the exact server address, FinWise copies them on first use of an empty database.
+Opening `finwise.html` directly still uses the original browser storage. Keep the JavaScript, CSS, and `assets` files beside it. To move records from that version to SQLite, open the file in the same browser and profile you used before. Choose **Manage data → Download backup**. Then open the local server and choose **Manage data → Restore backup**. This includes goals, loans, recurring payments, scenarios and balances alongside transactions. Records from an earlier single-user database go to the first account you create.
 
 ### Storage and scope
 
 This first redesign covers Dashboard. The other nine sections retain their forms and share the tracker. The month selector filters income, expenses, category spending and recent transactions. The bank balance, debt, goal savings, health score and upcoming payments always describe the current tracker.
 
-The backend stores one personal tracker in `data/finwise.sqlite`. It has no login or database encryption. Keep the server local and protect downloaded JSON backups. The dashboard charts and JSON imports run offline. Other statement formats and the existing Cash flow chart load their original libraries from cdnjs on demand.
+The backend stores accounts and their trackers in `data/finwise.sqlite`. Passwords are hashed with scrypt. The database is not encrypted and there is no password reset. Protect the database file and downloaded JSON backups. The dashboard charts and JSON imports run offline. Other statement formats and the existing Cash flow chart load their original libraries from cdnjs on demand.
 
 `GET /api/dashboard` returns the saved tracker, revision number and summary. `PUT /api/dashboard` accepts a JSON object with `state` and its last known `revision`. A stale revision returns HTTP 409. Save a backup of your unsaved edits before reloading if this happens.
 

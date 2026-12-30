@@ -98,7 +98,6 @@ function readRows(rows){
     }
   });
   if (!added.length) return alert('No transactions found. Check your dates and amounts.');
-  startPersonal();
   const latest = added.filter(t => t.b !== '').sort((x,y) => x.d.localeCompare(y.d)).pop();
   const newest = S.tx.map(t => t.d).sort().pop() || '';
   if (latest && latest.d >= newest) S.bal = clean(latest.b);
@@ -340,7 +339,6 @@ function addTx(){
   const n = $('tn').value;
   const a = num('ta');
   if (!Finance.validDate(d) || !n || !a) return alert('Fill date, description and amount');
-  startPersonal();
   S.tx.push({d, n, a, c: category(n)});
   S.bal = Math.round((S.bal + a) * 100) / 100;
   month = d.slice(0,7);
@@ -349,7 +347,6 @@ function addTx(){
 }
 function addRec(){
   if (!$('rn').value || !num('ra') || !num('rd')) return alert('Fill name, amount and day');
-  startPersonal();
   S.rec.push({n:$('rn').value, a:num('ra'), day:num('rd'), type:$('rt').value, every:num('re'), mon:num('rm') || 1, used:true});
   save();
   render();
@@ -374,14 +371,12 @@ function track(){
 }
 function addGoal(){
   if (!$('gn').value || !num('gt')) return alert('Fill goal name and target');
-  startPersonal();
   S.goals.push({n:$('gn').value, t:num('gt'), s:num('gs'), m:num('gm') || 12});
   save();
   render();
 }
 function simulate(){
   const emi = num('wp') ? emiOf(num('wp'), num('wr'), num('wm') || 12) : 0;
-  startPersonal();
   S.scen.push({n:$('wn').value || 'Scenario ' + (S.scen.length+1), emi, once:num('wo')});
   save();
   render();

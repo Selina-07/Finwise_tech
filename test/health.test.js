@@ -32,10 +32,14 @@ test('the server returns the score and saved history', async t => {
   t.after(() => server.close());
   const root = `http://127.0.0.1:${server.address().port}`;
   const state = {...tracker(), scores:[{m:'2026-01', score:28, points:[13, 15, 0, 0, 0]}]};
-  const put = await fetch(root + '/api/dashboard', {method:'PUT', headers:{'content-type':'application/json'},
+  const signUp = await fetch(root + '/api/register', {method:'POST', headers:{'content-type':'application/json'},
+    body: JSON.stringify({name:'Test User', email:'a@example.com', password:'Passw0rdOk'})});
+  const cookie = signUp.headers.get('set-cookie').split(';')[0];
+  const {user} = await (await fetch(root + '/api/dashboard', {headers:{cookie}})).json();
+  const put = await fetch(root + '/api/dashboard', {method:'PUT', headers:{'content-type':'application/json', cookie, 'x-finwise-user':String(user.id)},
     body: JSON.stringify({revision:0, state})});
   assert.equal(put.status, 200);
-  const body = await (await fetch(root + '/api/health?today=2026-02-01')).json();
+  const body = await (await fetch(root + '/api/health?today=2026-02-01', {headers:{cookie}})).json();
   assert.equal(body.score, 28);
   assert.equal(body.factors.length, 5);
   assert.equal(body.history.length, 1);

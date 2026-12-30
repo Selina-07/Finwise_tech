@@ -26,15 +26,11 @@ function deleteLoan(i) {
 }
 
 function addLoan() {
-  // While previewing sample data, a new loan starts an empty tracker.
-  const target = preview ? Finance.empty() : S;
   try {
-    Debt.add(target, {n: $('ln').value, p: num('lp'), r: num('lr'), e: num('le'), day: num('ld')});
+    Debt.add(S, {n: $('ln').value, p: num('lp'), r: num('lr'), e: num('le'), day: num('ld')});
   } catch (e) {
     return alert(e.message);
   }
-  startPersonal();
-  S = target;
   save();
   render();
 }

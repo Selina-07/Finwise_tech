@@ -53,24 +53,37 @@ async function listen(db) {
   await once(server, 'listening');
   const root = `http://127.0.0.1:${server.address().port}`;
   const api = root + '/api/dashboard?today=2026-02-10';
-  return {
-    root,
-    read: async () => (await fetch(api)).json(),
-    write: (state, revision, headers) => fetch(api, {
-      method: 'PUT',
-      headers: {'content-type':'application/json', ...headers},
-      body: JSON.stringify({state, revision})
-    }),
-    close: () => new Promise(resolve => server.close(resolve))
-  };
+  const post = (path, body, cookie = '') => fetch(root + path, {
+    method: 'POST',
+    headers: {'content-type':'application/json', cookie},
+    body: JSON.stringify(body)
+  });
+  async function signUp(email) {
+    const res = await post('/api/register', {name:'Test User', email, password:'Passw0rdOk'});
+    const cookie = (res.status === 201 ? res : await post('/api/login', {email, password:'Passw0rdOk'}))
+      .headers.get('set-cookie').split(';')[0];
+    const read = async () => (await fetch(api, {headers:{cookie}})).json();
+    const {user} = await read();
+    return {
+      cookie,
+      read: async () => { const {user, ...rest} = await read(); return rest; },
+      write: (state, revision, headers) => fetch(api, {
+        method: 'PUT',
+        headers: {'content-type':'application/json', cookie, 'x-finwise-user':String(user.id), ...headers},
+        body: JSON.stringify({state, revision})
+      })
+    };
+  }
+  return {root, post, signUp, close: () => new Promise(resolve => server.close(resolve))};
 }
 
 test('API persists all original fields across restart and rejects stale writes', async t => {
   const dir = mkdtempSync(join(tmpdir(), 'finwise-test-'));
   const file = join(dir, 'tracker.sqlite');
-  let api = await listen(file);
+  let server = await listen(file);
+  let api = await server.signUp('a@example.com');
   t.after(async () => {
-    await api.close();
+    await server.close();
     unlinkSync(file);
     rmdirSync(dir);
   });
@@ -80,8 +93,9 @@ test('API persists all original fields across restart and rejects stale writes',
   assert.equal(put.status, 200);
   assert.equal((await put.json()).revision, 1);
   assert.equal((await api.write(Finance.empty(), 0)).status, 409);
-  await api.close();
-  api = await listen(file);
+  await server.close();
+  server = await listen(file);
+  api = await server.signUp('a@example.com');
   const result = await api.read();
   assert.deepEqual(result.state, saved);
   assert.equal(result.summary.averages.left, 4700);
@@ -90,14 +104,15 @@ test('API persists all original fields across restart and rejects stale writes',
 });
 
 test('serves the dashboard assets and rejects malformed data and cross-origin writes', async t => {
-  const api = await listen(':memory:');
-  t.after(api.close);
-  assert.match(await (await fetch(api.root)).text(), /name="finwise-api"/);
+  const server = await listen(':memory:');
+  t.after(server.close);
+  const api = await server.signUp('a@example.com');
+  assert.match(await (await fetch(server.root, {headers:{cookie:api.cookie}})).text(), /name="finwise-api"/);
   for (const file of ['finwise.html','dashboard.css','finance.js','storage.js','dashboard.js','assets/inter.woff2']) {
-    assert.equal((await fetch(api.root + '/' + file)).status, 200);
+    assert.equal((await fetch(server.root + '/' + file, {headers:{cookie:api.cookie}})).status, 200);
   }
   for (const file of ['server.js','data/finwise.sqlite','.git/config']) {
-    assert.equal((await fetch(api.root + '/' + file)).status, 404);
+    assert.equal((await fetch(server.root + '/' + file, {headers:{cookie:api.cookie}})).status, 404);
   }
   assert.equal((await api.write({}, 0)).status, 400);
   const invalid = fixture();
@@ -105,4 +120,24 @@ test('serves the dashboard assets and rejects malformed data and cross-origin wr
   assert.equal((await api.write(invalid, 0)).status, 400);
   assert.equal((await api.write(fixture(), 0, {origin:'https://example.com'})).status, 403);
   assert.equal((await api.read()).revision, 0);
+});
+
+test('requires sign-in, keeps accounts separate and limits password guesses', async t => {
+  const server = await listen(':memory:');
+  t.after(server.close);
+  const page = await fetch(server.root, {redirect:'manual'});
+  assert.equal(page.headers.get('location'), '/login');
+  assert.equal((await fetch(server.root + '/api/dashboard')).status, 401);
+  const a = await server.signUp('a@example.com');
+  const b = await server.signUp('b@example.com');
+  assert.equal((await a.write(fixture(), 0)).status, 200);
+  assert.equal((await b.read()).state, null);
+  assert.equal((await a.write(fixture(), 0, {cookie:b.cookie})).status, 409);
+  assert.equal((await server.post('/api/register', {name:'X Y', email:'A@example.com', password:'Passw0rdOk'})).status, 409);
+  assert.equal((await server.post('/api/register', {name:'X Y', email:'c@example.com', password:'weak'})).status, 400);
+  await server.post('/api/logout', {}, a.cookie);
+  assert.equal((await fetch(server.root + '/api/dashboard', {headers:{cookie:a.cookie}})).status, 401);
+  const codes = [];
+  for (let i = 0; i < 6; i++) codes.push((await server.post('/api/login', {email:'b@example.com', password:'nope'})).status);
+  assert.deepEqual(codes, [401,401,401,401,401,429]);
 });
