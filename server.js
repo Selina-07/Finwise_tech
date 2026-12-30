@@ -5,11 +5,13 @@ const {DatabaseSync} = require('node:sqlite');
 const {mkdirSync, readFileSync} = require('node:fs');
 const path = require('node:path');
 const Finance = require('./finance');
+const Debt = require('./debt');
 
 const files = new Map([
   ['/', 'finwise.html'], ['/finwise.html', 'finwise.html'],
   ['/finance.js', 'finance.js'], ['/dashboard.js', 'dashboard.js'],
   ['/dashboard.css', 'dashboard.css'], ['/storage.js', 'storage.js'],
+  ['/debt.js', 'debt.js'], ['/debts-page.js', 'debts-page.js'],
   ['/assets/inter.woff2', 'assets/inter.woff2']
 ]);
 const types = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2'};
@@ -55,9 +57,16 @@ function startServer(filename) {
         res.writeHead(200, {'Content-Type': types[path.extname(file)]});
         return res.end(content);
       }
-      if (url.pathname !== '/api/dashboard') return error(404, 'Not found');
+      const debts = url.pathname === '/api/debts';
+      if (!debts && url.pathname !== '/api/dashboard') return error(404, 'Not found');
       const today = url.searchParams.get('today') ?? new Date().toISOString().slice(0, 10);
       if (!Finance.validDate(today)) return error(400, 'Invalid date');
+      if (debts) {
+        if (req.method !== 'GET') return error(405, 'Use GET');
+        const row = read.get();
+        const state = JSON.parse(row.state) || Finance.empty();
+        return json(200, {revision: row.revision, ...Debt.analyze(state, Finance.summarize(state, today))});
+      }
       if (req.method === 'GET') {
         const row = read.get();
         const state = JSON.parse(row.state);

@@ -17,7 +17,11 @@ const Finance = (() => {
       && records(s.tx, t => validDate(t.d) && numeric(t.a) && typeof t.c === 'string')
       && records(s.rec, r => numeric(r.a) && numeric(r.day) && [1, 12].includes(r.every)
         && numeric(r.mon) && ['Subscription', 'EMI', 'Bill'].includes(r.type) && typeof r.used === 'boolean')
-      && records(s.loans, l => [l.p, l.e, l.r].every(numeric))
+      && records(s.loans, l => [l.p, l.e, l.r].every(numeric)
+        && (l.day === undefined || (Number.isInteger(l.day) && l.day >= 1 && l.day <= 31))
+        && (l.closed === undefined || typeof l.closed === 'boolean')
+        && (l.history === undefined || (Array.isArray(l.history) && l.history.every(h =>
+          h && validDate(h.d) && [h.amount, h.interest, h.principal].every(numeric)))))
       && records(s.goals, g => [g.s, g.t, g.m].every(numeric))
       && records(s.scen, x => numeric(x.emi) && numeric(x.once));
   }
@@ -44,7 +48,7 @@ const Finance = (() => {
       saved: sum(state.goals.map(g => g.s)),
       target: sum(state.goals.map(g => g.t)),
       debt: sum(state.loans.map(l => l.p)),
-      emi: Math.max(sum(state.loans.map(l => l.e)), sum(state.rec.filter(r => r.type === 'EMI').map(r => r.a)))
+      emi: Math.max(sum(state.loans.filter(l => !l.closed).map(l => l.e)), sum(state.rec.filter(r => r.type === 'EMI').map(r => r.a)))
     };
     report.health = health(state, report);
     return report;

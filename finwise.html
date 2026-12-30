@@ -7,6 +7,7 @@
 <!-- finwise-api -->
 <link rel="stylesheet" href="dashboard.css">
 <script src="finance.js"></script>
+<script src="debt.js"></script>
 </head>
 <body>
 <button class="scrim" aria-label="Close navigation" onclick="toggleNav(false)"></button>
@@ -170,7 +171,7 @@ function nextDue(r){
   for (let i = 0; i < 25; i++) {
     const last = new Date(now.getFullYear(), now.getMonth()+i+1, 0).getDate();
     const d = new Date(now.getFullYear(), now.getMonth()+i, Math.min(r.day,last));
-    if (d >= now && (r.every === 1 || d.getMonth()+1 === r.mon)) return d;
+    if (d >= now && (r.every === 1 || d.getMonth()+1 === r.mon) && !Debt.isPaid(S, r, ymd(d).slice(0,7))) return d;
   }
   return now;
 }
@@ -195,7 +196,7 @@ function forecast(extra = {}){
     bal -= daily;
     S.rec.filter(r => !r.cancel).forEach(r => {
       const end = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate();
-      if (d.getDate() === Math.min(r.day,end) && (r.every === 1 || d.getMonth()+1 === r.mon)) bal -= r.a;
+      if (d.getDate() === Math.min(r.day,end) && (r.every === 1 || d.getMonth()+1 === r.mon) && !Debt.isPaid(S, r, ymd(d).slice(0,7))) bal -= r.a;
     });
     if (d.getDate() === 5) bal -= extra.emi || 0;
     if (bal < low) { low = bal; lowDate = ymd(d); }
@@ -240,33 +241,8 @@ function alerts(){
 }
 const bullets = a => a.length ? '<ul><li>' + a.join('</li><li>') + '</li></ul>' : '<p class="g">Nothing to worry about here.</p>';
 
-// ---------- loans ----------
-function payoff(loans, extra, order){
-  const L = loans.map(l => ({...l})).sort(order);
-  const budget = sum(L.map(l => l.e)) + extra;
-  let months = 0;
-  let interest = 0;
-  while (L.some(l => l.p > 0) && months < 600) {
-    let money_ = budget;
-    L.forEach(l => {
-      if (l.p <= 0) return;
-      const i = l.p*l.r/1200;
-      interest += i;
-      l.p += i;
-      const pay = Math.min(l.e, l.p, money_);
-      l.p -= pay;
-      money_ -= pay;
-    });
-    L.forEach(l => {
-      const pay = Math.max(0, Math.min(l.p, money_));
-      l.p -= pay;
-      money_ -= pay;
-    });
-    months++;
-  }
-  return {months: months >= 600 ? 'Never (EMI too low)' : months, interest};
-}
-const emiOf = (p,r,n) => r ? p*(r/1200) / (1 - Math.pow(1+r/1200, -n)) : p/n;
+// ---------- loans (see debt.js) ----------
+const emiOf = Debt.emiOf;
 
 // ---------- pages ----------
 let page = 'Dashboard';
@@ -318,15 +294,7 @@ const PAGES = {
       return [esc(g.n), money(g.s)+' of '+money(g.t), money(need)+' for '+g.m+' months', verdict, del('goals',i)];
     }))) + card('New goal', field('gn','Goal name','text') + field('gt','Target') + field('gs','Saved so far') + field('gm','Months') + '<button class="go" onclick="addGoal()">Add goal</button>');
   },
-  Debts(){
-    const x = Number(S.extra || 0);
-    const a = payoff(S.loans.filter(l => l.p), x, (p,q) => q.r-p.r);
-    const b = payoff(S.loans.filter(l => l.p), x, (p,q) => p.p-q.p);
-    const av = averages();
-    $('main').innerHTML += card('Loans', table(['Loan','Outstanding','Rate','EMI','Interest left',''], S.loans.map((l,i) => [esc(l.n),edit(i,'p',l.p),edit(i,'r',l.r),money(l.e),l.p ? money(payoff([l],0,()=>0).interest) : '<span class="y">Enter balance and rate</span>',del('loans',i)])))
-      + card('Repayment strategies', `Extra payment a month: <input type="number" value="${x}" onchange="S.extra=this.value;save();render()">` + table(['Strategy','Months','Total interest'], [['Avalanche (highest rate first)',a.months,money(a.interest)],['Snowball (smallest loan first)',b.months,money(b.interest)]]) + `<p>Surplus after spending: ${money(av.left)} a month. Test a new EMI in the What-if page.</p>`)
-      + card('Add loan', field('ln','Name','text') + field('lp','Outstanding') + field('lr','Yearly rate %') + field('le','EMI') + '<button class="go" onclick="addLoan()">Add loan</button>');
-  },
+  Debts(){}, // replaced in debts-page.js
   Health(){
     const h = health();
     $('main').innerHTML += stat('Your score',h.score+' / 100',h.score>=70?'g':h.score>=40?'y':'r') + card('What affects it', table(['Factor','Points','Why'], h.parts.map(p => [p[0],Math.round(p[1])+' / '+p[2],p[3]]))) + card('Improve first', bullets(h.parts.filter(p => p[1] < p[2]*0.7).map(p => p[0] + ': ' + p[3])));
@@ -348,7 +316,6 @@ const PAGES = {
 };
 
 // ---------- actions ----------
-const edit = (i,k,v) => `<input type="number" style="width:100px" value="${v}" onchange="S.loans[${i}].${k}=Number(this.value);save();render()">`;
 let month = '';
 const dismissed = new WeakSet();
 function handleReminder(i, cancel) {
@@ -392,11 +359,13 @@ function addRec(){
 }
 function syncRecurring(){
   detect().forEach(x => {
-    const old = S.rec.find(r => r.n === x.n);
+    const emi = x.type === 'EMI';
+    const loan = emi && S.loans.find(l => Debt.key(l.n) === Debt.key(x.n));
+    if (loan && loan.closed) return;
+    const old = emi ? Debt.linked(S, x) : S.rec.find(r => r.n === x.n);
     if (old) old.a = x.a;
     else S.rec.push(x);
-    if (x.type !== 'EMI') return;
-    const loan = S.loans.find(l => l.n === x.n);
+    if (!emi) return;
     if (loan) loan.e = x.a;
     else S.loans.push({n:x.n, p:0, r:0, e:x.a});
   });
@@ -410,13 +379,6 @@ function addGoal(){
   if (!$('gn').value || !num('gt')) return alert('Fill goal name and target');
   startPersonal();
   S.goals.push({n:$('gn').value, t:num('gt'), s:num('gs'), m:num('gm') || 12});
-  save();
-  render();
-}
-function addLoan(){
-  if (!$('ln').value || !num('lp') || !num('le')) return alert('Fill name, outstanding and EMI');
-  startPersonal();
-  S.loans.push({n:$('ln').value, p:num('lp'), r:num('lr'), e:num('le')});
   save();
   render();
 }
@@ -474,6 +436,7 @@ function render(){
 }
 </script>
 <script src="dashboard.js"></script>
+<script src="debts-page.js"></script>
 <script>
 initialize();
 </script>
