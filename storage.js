@@ -1,7 +1,7 @@
 // A real saved empty tracker is different from a first visit with no data.
 const endpoint = document.querySelector('meta[name="finwise-api"]')?.content;
 let S = Finance.empty();
-let preview = false;
+let account = null;
 let report;
 let revision = 0;
 let pending = Promise.resolve();
@@ -16,7 +16,8 @@ const health = extra => extra ? Finance.health(S, summary(), extra) : summary().
 
 async function dashboardRequest(options) {
   const response = await fetch(endpoint + '?today=' + ymd(new Date()), options);
-  if (response.status === 409) conflict = true;
+  if (response.status === 401 && !options) location.replace('/login');
+  if (response.status === 409 || response.status === 401) conflict = true;
   const body = await response.json();
   if (!response.ok) throw new Error(body.error);
   return body;
@@ -30,15 +31,6 @@ function showStorageError(message) {
 
 function save() {
   report = undefined;
-  if (preview) {
-    // Legacy forms also edit the shared tracker. Never silently store the demo.
-    if (!confirm('You are viewing sample data. Save the sample records and your changes as your tracker?')) {
-      S = sampleData();
-      render();
-      return;
-    }
-    preview = false;
-  }
   dirty = true;
   const snapshot = JSON.stringify(S);
   if (!endpoint) {
@@ -57,7 +49,7 @@ function save() {
     try {
       const result = await dashboardRequest({
         method: 'PUT',
-        headers: {'Content-Type': 'application/json'},
+        headers: {'Content-Type': 'application/json', 'X-FinWise-User': String(account?.id)},
         body: `{"revision":${revision},"state":${snapshot}}`
       });
       revision = result.revision;
@@ -68,18 +60,10 @@ function save() {
       }
     } catch (e) {
       showStorageError(conflict
-        ? 'Another tab saved changes. Download your unsaved copy, then reload.'
+        ? e.message + '. Download your unsaved copy, then reload.'
         : 'Changes have not been saved. ' + e.message);
     }
   });
-}
-
-function startPersonal() {
-  if (!preview) return;
-  S = Finance.empty();
-  report = undefined;
-  preview = false;
-  month = '';
 }
 
 function downloadBackup() {
@@ -100,13 +84,12 @@ async function restoreBackup(file) {
     alert('Choose a FinWise backup JSON file. Use Import for a bank statement.');
     return;
   }
-  if (!preview && !confirm('Replace your tracker with this backup?')) return;
+  if (!confirm('Replace your tracker with this backup?')) return;
   setTracker(data);
 }
 
 function setTracker(state) {
   S = state;
-  preview = false;
   month = '';
   save();
   $('dialog').close();
@@ -117,19 +100,17 @@ async function initialize() {
   try {
     const result = endpoint && await dashboardRequest();
     revision = result?.revision || 0;
-    const stored = result?.state || JSON.parse(localStorage.getItem('finwise') || 'null');
+    account = result?.user || null;
+    // Browser storage is only used when finwise.html is opened without the server.
+    const stored = endpoint ? result?.state : JSON.parse(localStorage.getItem('finwise') || 'null');
     if (stored) {
       S = {...Finance.empty(), ...stored};
       if (!Finance.validState(S)) throw new Error('Invalid saved data');
       report = result?.summary;
-      if (endpoint && !revision) save();
-    } else {
-      S = sampleData();
-      preview = true;
     }
     render();
-    if (!preview) notify();
-    setInterval(() => { if (!preview) notify(); }, 3600000);
+    notify();
+    setInterval(notify, 3600000);
   } catch (e) {
     $('main').innerHTML = `<h1>FinWise could not open your tracker</h1>
       <p>${esc(e.message)}. Your saved data has not been replaced.</p>
@@ -143,3 +124,11 @@ window.addEventListener('beforeunload', event => {
     event.returnValue = true;
   }
 });
+
+async function signOut() {
+  await pending;
+  if (dirty && !confirm('Some changes are not saved. Sign out anyway?')) return;
+  await fetch('/api/logout', {method: 'POST'});
+  dirty = false;
+  location.replace('/login');
+}

@@ -1,45 +1,3 @@
-// The preview is generated in memory and never merged into a personal tracker.
-function sampleData() {
-  const s = Finance.empty();
-  const now = new Date();
-  const income = [58000, 71500, 62000, 81500, 76000, 85000];
-  const spending = [31750, 46500, 38200, 52350, 46900, 42850];
-  income.forEach((pay, i) => {
-    const end = i === 5 ? now : new Date(now.getFullYear(), now.getMonth() + i - 4, 0);
-    function tx(daysAgo, n, a, c = category(n)) {
-      const d = new Date(end);
-      d.setDate(Math.max(1, end.getDate() - daysAgo));
-      s.tx.push({d: ymd(d), n, a, c});
-    }
-    tx(30, 'Salary', pay - 12000);
-    tx(28, 'House rent', -15000, 'Housing');
-    tx(25, 'Bike loan EMI', -4200);
-    tx(22, 'Spotify Premium', -119);
-    tx(19, 'Netflix', -649);
-    tx(16, 'Gym membership', -1250);
-    tx(13, 'Metro & fuel', -4060);
-    tx(10, 'Food & dining', -(spending[i] - 30128), 'Food');
-    tx(7, 'Myntra', -1500);
-    tx(3, 'Uber', -420);
-    tx(2, 'Freelance payment', 12000);
-    tx(1, 'Amazon', -2250);
-    tx(0, 'Swiggy', -680);
-  });
-  s.bal = 124850;
-  s.loans = [{n:'Bike loan', p:80000, r:12, e:4200}, {n:'Phone loan', p:20000, r:18, e:1800}];
-  s.goals = [{n:'Emergency fund', t:100000, s:48500, m:12}, {n:'New laptop', t:50000, s:24000, m:8}];
-  s.rec = [
-    ['Netflix', 649, 'Subscription', 2], ['Spotify Premium', 119, 'Subscription', 4],
-    ['Bike loan EMI', 4200, 'EMI', 7], ['House rent', 15000, 'Bill', 10],
-    ['Gym membership', 1250, 'Subscription', 15]
-  ].map(([n, a, type, days]) => {
-    const due = new Date(now);
-    due.setDate(due.getDate() + days);
-    return {n, a, day: due.getDate(), type, every: 1, mon: 1, used: true, old: a};
-  });
-  return s;
-}
-
 const paths = {
   Dashboard: 'M3 3h7v7H3zM14 3h7v7h-7zM3 14h7v7H3zM14 14h7v7h-7z',
   Transactions: 'M3 7h17m-5-5 5 5-5 5M21 17H4m5-5-5 5 5 5',
@@ -110,15 +68,14 @@ function renderShell() {
     <div class="nav-group"><span>Planning</span>${links(['Cash flow', 'Goals', 'Debts', 'Health', 'What-if'])}</div>
     <div class="nav-group assistant">${links(['Assistant'])}</div>
     <div class="nav-bottom">
-      ${preview ? `<button class="personal" onclick="useMyData()">${icon('plus', 18)}Use my data</button>` : ''}
       <button onclick="manageData()">${icon('database')}Manage data</button>
+      ${account ? `<button onclick="signOut()">${icon('right')}Sign out (${esc(account.name)})</button>` : ''}
     </div>`;
   $('main').innerHTML = `
     <header>
       <div class="heading">
         <button class="plain mobile-menu" onclick="toggleNav(true)" aria-label="Open navigation">${icon('menu',24)}</button>
         <h1>${esc(page)}</h1>
-        ${preview ? `<button class="sample" onclick="manageData()" title="Previewing sample data">${icon('flask',14)}Sample data</button>` : ''}
       </div>
       <div class="controls">
         ${page === 'Dashboard' ? monthPicker() : ''}
@@ -346,17 +303,13 @@ function drill(index) {
 function openAlerts() {
   modal('Alerts', reminders() + bullets(alerts()) + viewAll('Autopay'));
 }
-function previewNotice() {
-  return preview ? '<p class="notice">This will start your own tracker without the sample records.</p>' : '';
-}
 function editBalance() {
   modal('Edit bank balance', `<form id="balance-form">
     <label>Current bank balance (₹)<input type="number" required step="0.01" id="balance"
-      value="${preview ? '' : S.bal.toFixed(2)}" placeholder="0.00" autofocus></label>
-    ${previewNotice()}<button class="go">Save balance</button></form>`);
+      value="${S.bal.toFixed(2)}" placeholder="0.00" autofocus></label>
+    <button class="go">Save balance</button></form>`);
   $('balance-form').onsubmit = e => {
     e.preventDefault();
-    startPersonal();
     S.bal = num('balance');
     save();
     $('dialog').close();
@@ -372,7 +325,7 @@ function quickAdd() {
     <label>Date<input type="date" id="date" required value="${ymd(new Date())}"></label>
     <label>Category<select id="category"><option value="">Auto-detect</option>
       ${[...Object.keys(RULES),'Other'].map(c => `<option>${c}</option>`).join('')}</select></label>
-    ${previewNotice()}<button class="go">Add transaction</button>
+    <button class="go">Add transaction</button>
   </form>`);
   $('quick-form').onsubmit = e => {
     e.preventDefault();
@@ -381,7 +334,6 @@ function quickAdd() {
     const a = num('amount') * num('kind');
     if (!n || !Finance.validDate(d)) return alert('Enter a description and valid date.');
     const c = $('category').value || (a > 0 ? 'Income' : category(n));
-    startPersonal();
     S.tx.push({d, n, a, c});
     S.bal = Math.round((S.bal + a) * 100) / 100;
     month = d.slice(0,7);
@@ -394,36 +346,20 @@ function openImport() {
   modal('Import statement', `<p>Choose a bank or UPI statement with a date, description, and either an amount or debit and credit columns.</p>
     <label>CSV, Excel, TXT, TSV or JSON
       <input type="file" accept=".csv,.xlsx,.xls,.txt,.json,.tsv" onchange="importFile(this.files[0]);this.value=''">
-    </label>${previewNotice()}`);
-}
-function useMyData() {
-  modal('Use my data', `<p>You're viewing a sample tracker. Choose how you want to begin.</p>
-    <div class="actions">
-      <button class="go" onclick="openImport()">${icon('upload')}Import statement</button>
-      <button onclick="setTracker(Finance.empty())">Start with an empty tracker</button>
-      <button onclick="manageData()">Restore a FinWise backup</button>
-    </div>`);
+    </label>`);
 }
 function manageData() {
-  modal('Manage data', `<p>${endpoint ? 'This tracker saves to SQLite on this device.' : 'This tracker saves in this browser.'}
-    ${preview ? 'You are viewing sample data. No sample records have been saved.' : ''}</p>
+  modal('Manage data', `<p>${endpoint ? 'This tracker saves to your account.' : 'This tracker saves in this browser.'}</p>
     <div class="actions">
-      ${preview ? '<button class="go" onclick="useMyData()">Use my data</button>' : ''}
       <button onclick="openImport()">Import statement</button>
       <button onclick="downloadBackup()">Download backup</button>
       <label class="file-label">Restore backup
         <input type="file" accept=".json" onchange="restoreBackup(this.files[0]);this.value=''"></label>
-      <button onclick="sample()">Load sample data</button>
       <button class="danger" onclick="resetTracker()">Reset</button>
     </div>`);
 }
-function sample() {
-  if (preview || confirm('Replace all tracker data with sample records? Download a backup first if you want to keep your data.')) {
-    setTracker(sampleData());
-  }
-}
 function resetTracker() {
-  if (preview || confirm('Erase all tracker data, including transactions, goals, debts and scenarios?')) {
+  if (confirm('Erase all tracker data, including transactions, goals, debts and scenarios?')) {
     setTracker(Finance.empty());
   }
 }

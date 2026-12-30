@@ -57,11 +57,15 @@ test('the server reports debts from what is saved in SQLite', async t => {
   await once(server, 'listening');
   t.after(() => server.close());
   const root = `http://127.0.0.1:${server.address().port}`;
-  const put = await fetch(root + '/api/dashboard', {method:'PUT', headers:{'content-type':'application/json'},
+  const signUp = await fetch(root + '/api/register', {method:'POST', headers:{'content-type':'application/json'},
+    body: JSON.stringify({name:'Test User', email:'a@example.com', password:'Passw0rdOk'})});
+  const cookie = signUp.headers.get('set-cookie').split(';')[0];
+  const {user} = await (await fetch(root + '/api/dashboard', {headers:{cookie}})).json();
+  const put = await fetch(root + '/api/dashboard', {method:'PUT', headers:{'content-type':'application/json', cookie, 'x-finwise-user':String(user.id)},
     body: JSON.stringify({revision:0, state:tracker()})});
   assert.equal(put.status, 200);
-  const body = await (await fetch(root + '/api/debts')).json();
+  const body = await (await fetch(root + '/api/debts', {headers:{cookie}})).json();
   assert.equal(body.outstanding, 10000);
   assert.equal(body.interestThisMonth, 100);
-  for (const file of ['debt.js', 'debts-page.js']) assert.equal((await fetch(`${root}/${file}`)).status, 200);
+  for (const file of ['debt.js', 'debts-page.js']) assert.equal((await fetch(`${root}/${file}`, {headers:{cookie}})).status, 200);
 });

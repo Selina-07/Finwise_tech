@@ -23,7 +23,7 @@ async function app({storage = new Map(), api} = {}) {
     },
     localStorage: {getItem:key => storage.get(key), setItem:(key, value) => storage.set(key, value)},
     Chart, window: {Chart, addEventListener() {}, scrollTo() {}},
-    setInterval() {}, alert() {}, fetch:api
+    setInterval() {}, alert() {}, confirm: () => true, fetch:api
   });
   const run = script => vm.runInContext(script, context);
   for (const [,file,inline] of source('finwise.html').matchAll(/<script(?: src="([^"]+)")?>([\s\S]*?)<\/script>/g)) {
@@ -33,28 +33,16 @@ async function app({storage = new Map(), api} = {}) {
   return {run, element, storage};
 }
 
-test('a new tracker previews data without saving it, and new entries exclude the samples', async () => {
+test('a new tracker starts empty and keeps real entries after a reload', async () => {
   const {run, element, storage} = await app();
-  assert.equal(storage.size, 0);
-  assert.equal(run('preview'), true);
-  assert.ok(run('Finance.validState(S)'));
-  assert.equal(run('summary().months[month].exp'), 42850);
+  assert.equal(run('S.tx.length'), 0);
   run('quickAdd()');
   const fields = {description:'Lunch', date:'2026-07-02', amount:'38.75', kind:'-1', category:'Food'};
   for (const [id, value] of Object.entries(fields)) element(id).value = value;
   element('quick-form').onsubmit({preventDefault() {}});
-  assert.equal(run('preview'), false);
-  assert.equal(run('S.bal'), -38.75);
-  assert.equal(run('S.tx.length'), 1);
-  assert.equal(run('month'), '2026-07');
-  run('editBalance()');
-  element('balance').value = '112.75';
-  element('balance-form').onsubmit({preventDefault() {}});
   const reloaded = await app({storage});
-  assert.equal(reloaded.run('S.bal'), 112.75);
-  assert.equal(reloaded.run('monthly()[month].exp'), 38.75);
-  reloaded.run('drill(0)');
-  assert.match(reloaded.element('dialog').innerHTML, /Lunch/);
+  assert.equal(reloaded.run('S.tx.length'), 1);
+  assert.equal(reloaded.run('S.bal'), -38.75);
 });
 
 test('statement import preserves balances, deduplicates, and supports monthly drill-down', async () => {
@@ -73,21 +61,20 @@ test('statement import preserves balances, deduplicates, and supports monthly dr
   assert.doesNotMatch(element('dialog').innerHTML, /₹22/);
 });
 
-test('imports existing browser data once and saves edits in revision order', async () => {
-  const existing = {...Finance.empty(), bal:900, extra:'50'};
-  const storage = new Map([['finwise',JSON.stringify(existing)]]);
+test('server mode ignores browser data and saves edits in revision order', async () => {
+  const storage = new Map([['finwise', JSON.stringify({...Finance.empty(), bal:900})]]);
   const writes = [];
   const api = async (url, options) => {
-    if (!options) return Response.json({revision:0, state:null, summary:null});
+    if (!options) return Response.json({revision:0, state:null, summary:null, user:{id:1, name:'A'}});
     const {revision, state} = JSON.parse(options.body);
     writes.push({revision, state});
     return Response.json({revision:revision+1, summary:Finance.summarize(state, '2026-01-01')});
   };
   const {run} = await app({storage, api});
+  assert.equal(run('S.bal'), 0);
   await run('S.bal = 450; save(); S.bal = 200; save(); pending');
-  assert.deepEqual(writes.map(w => w.revision), [0,1,2]);
-  assert.deepEqual(writes[0].state, existing);
-  assert.equal(writes[2].state.bal, 200);
+  assert.deepEqual(writes.map(w => w.revision), [0,1]);
+  assert.equal(writes[1].state.bal, 200);
   assert.equal(run('dirty'), false);
 });
 
@@ -96,7 +83,7 @@ test('reset stays empty after a reload and all earlier pages remain accessible',
   first.run('resetTracker()');
   const storage = first.storage;
   const {run, element} = await app({storage});
-  assert.equal(run('preview'), false);
+  assert.equal(run('S.tx.length'), 0);
   assert.equal(run('Object.keys(PAGES).length'), 10);
   for (const p of ['Transactions','Spending','Autopay','Cash flow','Goals','Debts','Health','What-if','Assistant','Dashboard']) {
     run(`navigate('${p}')`);
@@ -106,7 +93,8 @@ test('reset stays empty after a reload and all earlier pages remain accessible',
 
 test('backup restoration keeps recurring reminders and all existing fields', async () => {
   const {run, storage} = await app();
-  await run(`const backup = sampleData();
+  await run(`const backup = Finance.empty();
+    backup.rec.push({n:'Netflix', a:649, day:1, every:1, mon:1, type:'Subscription', used:true});
     backup.extra = '150';
     backup.scen.push({n:'New scenario', once:50, emi:10});
     backup.rec[0].day = new Date().getDate();
