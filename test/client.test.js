@@ -1,5 +1,8 @@
 const assert = require('node:assert/strict');
-const {readFileSync} = require('node:fs');
+const {readFileSync, mkdtempSync, unlinkSync, rmdirSync} = require('node:fs');
+const {once} = require('node:events');
+const {tmpdir} = require('node:os');
+const {startServer} = require('../server');
 const {join} = require('node:path');
 const test = require('node:test');
 const vm = require('node:vm');
@@ -13,6 +16,7 @@ async function app({storage = new Map(), api} = {}) {
   const elements = {};
   const element = id => elements[id] ??= {
     innerHTML:'', value:'', close() {}, showModal() {},
+    querySelectorAll() { return []; }, setAttribute() {}, removeAttribute() {}, focus() {},
     insertAdjacentHTML(position, text) { this.innerHTML += text; }
   };
   const context = vm.createContext({
@@ -43,6 +47,108 @@ test('a new tracker starts empty and keeps real entries after a reload', async (
   const reloaded = await app({storage});
   assert.equal(reloaded.run('S.tx.length'), 1);
   assert.equal(reloaded.run('S.bal'), -38.75);
+});
+
+test('Autopay uses the signed-in email and enables reminders only after verification', async () => {
+  const settings = {configured:true, email:'reader@example.com', enabled:false, pending:false};
+  const requests = [];
+  const api = async (url, options) => {
+    if (url.startsWith('/api/dashboard')) return Response.json({revision:0, user:{id:17, name:'Reader'}});
+    assert.equal(url, '/api/reminders');
+    assert.equal(options.headers['X-FinWise-User'], '17');
+    const body = JSON.parse(options.body || '{}');
+    requests.push(body);
+    if (body.action === 'request') settings.pending = true;
+    if (body.action === 'verify') {
+      if (body.code !== '012345') return Response.json({error:'Incorrect code'}, {status:400});
+      settings.pending = false;
+      settings.enabled = true;
+    }
+    if (body.action === 'disable') settings.enabled = false;
+    return Response.json(settings);
+  };
+  const {run, element} = await app({api});
+  const panel = element('email-reminders');
+  await run('loadEmailReminders()');
+  assert.match(panel.innerHTML, /reader@example.com/);
+  assert.match(panel.innerHTML, /Send verification code/);
+  await run("loadEmailReminders('request')");
+  assert.equal(requests[1].timeZone, Intl.DateTimeFormat().resolvedOptions().timeZone);
+  assert.match(panel.innerHTML, /Verify and enable/);
+  element('reminder-code').value = '000000';
+  await run("loadEmailReminders('verify')");
+  assert.equal(element('reminder-error').textContent, 'Incorrect code');
+  assert.doesNotMatch(panel.innerHTML, /Turn off emails/);
+  element('reminder-code').value = '012345';
+  await run("loadEmailReminders('verify')");
+  assert.match(panel.innerHTML, /Turn off emails/);
+  await run("loadEmailReminders('disable')");
+  assert.match(panel.innerHTML, /Send verification code/);
+  assert.ok(requests.every(body => !('email' in body)));
+});
+
+test('email settings show missing provider and delivery errors without implying success', async () => {
+  const {run, element} = await app();
+  run("navigate('Autopay')");
+  assert.match(element('email-reminders').innerHTML, /Sign in through the FinWise server/);
+  const unavailable = run("reminderPanel({configured:false})");
+  assert.match(unavailable, /Unavailable/);
+  assert.doesNotMatch(unavailable, /Send verification code/);
+  assert.match(run("reminderPanel({configured:true, enabled:true, failed:true})"), /Delivery failed/);
+});
+
+test('verified Autopay settings survive restart and send with the browser closed', async t => {
+  const dir = mkdtempSync(join(tmpdir(), 'finwise-email-'));
+  const file = join(dir, 'tracker.sqlite');
+  const messages = [];
+  const options = {
+    now: () => Date.parse('2026-12-31T03:29:00Z'),
+    mailer: async message => { messages.push(message); }
+  };
+  let server;
+  async function start() {
+    server = startServer(file, options);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+  }
+  const close = () => new Promise(resolve => server.close(resolve));
+  t.after(async () => {
+    if (server?.listening) await close();
+    unlinkSync(file);
+    rmdirSync(dir);
+  });
+  await start();
+  const root = 'http://127.0.0.1:' + server.address().port;
+  const registration = await fetch(root + '/api/register', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({name:'Demo User', email:'demo@example.com', password:'JustForTest9'})
+  });
+  assert.equal(registration.status, 201);
+  const cookie = registration.headers.get('set-cookie').split(';')[0];
+  const api = (path, init) => fetch(root + path, {...init, headers:{...init?.headers, cookie}});
+  const {run, element} = await app({api});
+  await run(`S.rec.push({n:'Test subscription', a:125, day:1, every:1, mon:1, type:'Subscription', used:true});
+    save(); pending`);
+  // Fix the browser zone so this test runs identically on machines outside India.
+  run("Intl.DateTimeFormat = () => ({resolvedOptions: () => ({timeZone:'Asia/Kolkata'})})");
+  await run("loadEmailReminders('request')");
+  assert.equal(messages.length, 1);
+  element('reminder-code').value = messages[0].text.match(/\b\d{6}\b/)[0];
+  await run("loadEmailReminders('verify')");
+  assert.match(element('email-reminders').innerHTML, /Turn off emails/);
+  await close();
+  await start();
+  assert.equal(messages.length, 1);
+  await close();
+  options.now = () => Date.parse('2026-12-31T03:30:00Z');
+  await start();
+  assert.equal(messages.length, 2);
+  assert.equal(messages[1].to, 'demo@example.com');
+  assert.match(messages[1].text, /Test subscription/);
+  assert.match(messages[1].text, /2027-01-01/);
+  await close();
+  await start();
+  assert.equal(messages.length, 2);
 });
 
 test('statement import preserves balances, deduplicates, and supports monthly drill-down', async () => {

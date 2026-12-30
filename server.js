@@ -7,6 +7,7 @@ const path = require('node:path');
 const Finance = require('./finance');
 const Debt = require('./debt');
 const {createAuth} = require('./auth');
+const {createReminders, resendMailer} = require('./reminders');
 
 const files = new Map([
   ['/', 'finwise.html'], ['/finwise.html', 'finwise.html'],
@@ -14,6 +15,7 @@ const files = new Map([
   ['/dashboard.css', 'dashboard.css'], ['/storage.js', 'storage.js'],
   ['/debt.js', 'debt.js'], ['/debts-page.js', 'debts-page.js'],
   ['/health-page.js', 'health-page.js'],
+  ['/reminder-settings.js', 'reminder-settings.js'],
   ['/login', 'login.html'], ['/register', 'login.html'],
   ['/login.css', 'login.css'], ['/login.js', 'login.js'],
   ['/assets/inter.woff2', 'assets/inter.woff2']
@@ -21,7 +23,7 @@ const files = new Map([
 const types = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2'};
 const maxBytes = 12 * 1024 * 1024;
 
-function startServer(filename, {publicUrl} = {}) {
+function startServer(filename, {publicUrl, mailer, now} = {}) {
   const site = publicUrl ? new URL(publicUrl) : null;
   const db = new DatabaseSync(filename);
   db.exec(`CREATE TABLE IF NOT EXISTS trackers (
@@ -30,6 +32,7 @@ function startServer(filename, {publicUrl} = {}) {
     state TEXT
   )`);
   const auth = createAuth(db, {secure: site?.protocol === 'https:'});
+  const reminders = createReminders(db, {mailer, now});
   const read = db.prepare('SELECT revision, state FROM trackers WHERE user_id = ?');
   // Only update the exact revision the client read, even across separate tabs.
   const update = db.prepare(`UPDATE trackers SET state = ?, revision = revision + 1
@@ -105,6 +108,16 @@ function startServer(filename, {publicUrl} = {}) {
         createTracker(userId);
         return json(status, {});
       }
+      if (url.pathname === '/api/reminders') {
+        if (!user) return error(401, 'Please sign in');
+        if (req.headers['x-finwise-user'] !== String(user.id)) return error(409, 'You signed in to a different account');
+        if (req.method === 'GET') return json(200, reminders.settings(user));
+        if (req.method !== 'POST') return error(405, 'Use GET or POST');
+        const body = await readBody(1000);
+        if (!body) return;
+        const [status, message] = await reminders.change(user, body.data);
+        return message ? error(status, message) : json(200, reminders.settings(user));
+      }
       const debts = url.pathname === '/api/debts';
       const healthRoute = url.pathname === '/api/health';
       if (!debts && !healthRoute && url.pathname !== '/api/dashboard') return error(404, 'Not found');
@@ -150,7 +163,11 @@ function startServer(filename, {publicUrl} = {}) {
       error(500, 'Could not access FinWise data');
     }
   });
-  server.on('close', () => db.close());
+  server.once('listening', reminders.start);
+  server.on('close', () => {
+    reminders.stop();
+    db.close();
+  });
   return server;
 }
 
@@ -159,7 +176,8 @@ if (require.main === module) {
   const publicUrl = process.env.PUBLIC_URL;
   const folder = process.env.DATA_DIR || path.join(__dirname, 'data');
   mkdirSync(folder, {recursive: true});
-  const server = startServer(path.join(folder, 'finwise.sqlite'), {publicUrl});
+  const mailer = resendMailer(process.env.RESEND_API_KEY, process.env.FINWISE_FROM_EMAIL);
+  const server = startServer(path.join(folder, 'finwise.sqlite'), {publicUrl, mailer});
   server.listen(Number(process.env.PORT || 8787), publicUrl ? '0.0.0.0' : '127.0.0.1', () => {
     console.log(`FinWise is running at ${publicUrl || 'http://127.0.0.1:' + server.address().port}`);
   });
