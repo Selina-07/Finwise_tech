@@ -17,7 +17,7 @@ const files = new Map([
   ['/debt.js', 'debt.js'], ['/debts-page.js', 'debts-page.js'],
   ['/health-page.js', 'health-page.js'],
   ['/goals.js', 'goals.js'], ['/goals-page.js', 'goals-page.js'],
-  ['/reminder-settings.js', 'reminder-settings.js'],
+  ['/reminder-settings.js', 'reminder-settings.js'], ['/cashflow-page.js', 'cashflow-page.js'],
   ['/login', 'login.html'], ['/register', 'login.html'],
   ['/login.css', 'login.css'], ['/login.js', 'login.js'],
   ['/assets/inter.woff2', 'assets/inter.woff2']
