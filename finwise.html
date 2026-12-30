@@ -295,10 +295,7 @@ const PAGES = {
     }))) + card('New goal', field('gn','Goal name','text') + field('gt','Target') + field('gs','Saved so far') + field('gm','Months') + '<button class="go" onclick="addGoal()">Add goal</button>');
   },
   Debts(){}, // replaced in debts-page.js
-  Health(){
-    const h = health();
-    $('main').innerHTML += stat('Your score',h.score+' / 100',h.score>=70?'g':h.score>=40?'y':'r') + card('What affects it', table(['Factor','Points','Why'], h.parts.map(p => [p[0],Math.round(p[1])+' / '+p[2],p[3]]))) + card('Improve first', bullets(h.parts.filter(p => p[1] < p[2]*0.7).map(p => p[0] + ': ' + p[3])));
-  },
+  Health(){}, // replaced in health-page.js
   'What-if'(){
     $('main').innerHTML += card('Try a decision', field('wn','Scenario name','text') + field('wp','New loan amount') + field('wr','Rate %') + field('wm','Tenure (months)') + field('wo','Purchase or surprise expense') + '<button class="go" onclick="simulate()">Run scenario</button>')
       + card('Compare scenarios', table(['Scenario','New EMI','Surplus','Lowest balance','Health','Goal months','Verdict'], S.scen.map(s => {
@@ -437,6 +434,7 @@ function render(){
 </script>
 <script src="dashboard.js"></script>
 <script src="debts-page.js"></script>
+<script src="health-page.js"></script>
 <script>
 initialize();
 </script>

@@ -32,6 +32,10 @@ The backend stores one personal tracker in `data/finwise.sqlite`. It has no logi
 
 The Debts page records loans, marks each month's EMI as paid (splitting it into interest and principal), compares repayment strategies and shows how another loan would change disposable income. A loan with a due day also appears in Autopay and the cash-flow forecast. Loan data is saved with the tracker through `PUT /api/dashboard`. `GET /api/debts` returns the server's debt analysis. Figures are estimates: interest is calculated monthly on the outstanding balance, so a lender's statement can differ.
 
+### Financial health tracker
+
+The Health page scores five factors out of 100: savings rate (25), debt-to-income (25), emergency fund (20), savings consistency (15) and spending habits (15). It lists current risks, suggests improvements and saves one score a month so progress can be compared. `GET /api/health` returns the score, factors and saved history. The score is a guide based on simple rules, not financial advice.
+
 The sections below describe the broader project and planned features.
 
 ## 1. Project Overview
