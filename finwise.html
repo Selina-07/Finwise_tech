@@ -277,8 +277,10 @@ const PAGES = {
   Autopay(){
     const subs = sum(S.rec.filter(r => r.type === 'Subscription').map(r => r.a/r.every));
     $('main').innerHTML += `<div class="grid">${stat('Subscriptions a month',money(subs),'y')}${stat('Subscriptions a year',money(subs*12),'r')}</div>`
+      + '<section class="card email-reminders" id="email-reminders" aria-label="Email reminders"></section>'
       + card('Tracked payments', table(['Name','Type','Amount','Next due','In use',''], S.rec.map((r,i) => [esc(r.n),r.type,money(r.a),ymd(nextDue(r)),`<input type="checkbox" ${r.used?'checked':''} onchange="S.rec[${i}].used=this.checked;save();render()">`,del('rec',i)])))
-      + card('Add or find payments', field('rn','Name','text') + field('ra','Amount') + field('rd','Day of month') + '<select id="rt"><option>Subscription</option><option>EMI</option><option>Bill</option></select><select id="re"><option value="1">Monthly</option><option value="12">Yearly</option></select>' + field('rm','Month (1-12, yearly only)') + '<button class="go" onclick="addRec()">Add payment</button><button onclick="track()">Detect from transactions</button><button onclick="Notification.requestPermission().then(notify)">Turn on reminders</button>');
+      + card('Add or find payments', field('rn','Name','text') + field('ra','Amount') + field('rd','Day of month') + '<select id="rt"><option>Subscription</option><option>EMI</option><option>Bill</option></select><select id="re"><option value="1">Monthly</option><option value="12">Yearly</option></select>' + field('rm','Month (1-12, yearly only)') + '<button class="go" onclick="addRec()">Add payment</button><button onclick="track()">Detect from transactions</button><button onclick="enableBrowserReminders()">Turn on browser reminders</button>');
+    loadEmailReminders();
   },
   'Cash flow'(){
     const f = forecast();
@@ -339,7 +341,11 @@ function addTx(){
   render();
 }
 function addRec(){
-  if (!$('rn').value || !num('ra') || !num('rd')) return alert('Fill name, amount and day');
+  if (!$('rn').value.trim() || num('ra') <= 0) return alert('Enter a payment name and a positive amount.');
+  if (!Number.isInteger(num('rd')) || num('rd') < 1 || num('rd') > 31) return alert('Enter a due day from 1 to 31.');
+  if (num('re') === 12 && (!Number.isInteger(num('rm')) || num('rm') < 1 || num('rm') > 12)) {
+    return alert('Enter the yearly renewal month from 1 to 12.');
+  }
   S.rec.push({n:$('rn').value, a:num('ra'), day:num('rd'), type:$('rt').value, every:num('re'), mon:num('rm') || 1, used:true});
   save();
   render();
@@ -399,7 +405,12 @@ function ask(){
   $('chat').innerHTML += `<p class="y">You: ${esc(q)}</p><div>${ans}</div>`;
   $('q').value = '';
 }
-// reminder 24 hours before a payment (while the app is open)
+async function enableBrowserReminders(){
+  if (!window.Notification) return alert('This browser does not support notifications.');
+  if (await Notification.requestPermission() === 'granted') notify();
+  else alert('Browser notifications are off. You can still use subscription emails.');
+}
+// Browser reminders only run while the app is open.
 function notify(){
   if (!window.Notification || Notification.permission !== 'granted') return;
   S.rec.filter(r => !r.cancel && daysTo(nextDue(r)) === 1).forEach(r => new Notification('FinWise: ' + r.n + ' ' + money(r.a) + ' due tomorrow'));
@@ -418,6 +429,7 @@ function render(){
 <script src="debts-page.js"></script>
 <script src="health-page.js"></script>
 <script src="goals-page.js"></script>
+<script src="reminder-settings.js"></script>
 <script>
 initialize();
 </script>

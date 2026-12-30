@@ -310,6 +310,16 @@ button.metric:hover { border-color: #cec8ee; box-shadow: 0 4px 12px #38298809 }
 .card input, .card select, .card button { margin: 3px 4px 3px 0 }
 .grid .card { margin: 0 }
 .card b.big { display: block; font-size: 25px; margin-top: 6px }
+.reminder-heading { display: flex; gap: 10px; align-items: center; flex-wrap: wrap }
+.reminder-heading h3 { margin: 0 }
+.reminder-status { background: #f0f1f7; color: #555d75; font-size: 12px; font-weight: 600; padding: 4px 10px; border-radius: 16px }
+.reminder-status.active { background: #def8ee; color: var(--green) }
+.email-reminders p { color: #555e75; overflow-wrap: anywhere; margin: 8px 0 0 }
+.email-reminders p.r { color: var(--red) }
+.reminder-actions:not(:empty) { margin-top: 12px }
+.reminder-actions label { display: block; margin-bottom: 6px }
+#reminder-code { width: 135px; letter-spacing: .22em }
+.email-reminders[aria-busy] button { cursor: progress; opacity: .6 }
 .card.due { background: #fffbf5; border-color: #f1ddbe; padding-block: 12px }
 table { width: 100%; border-collapse: collapse }
 td, th { padding: 10px 8px; text-align: left; border-bottom: 1px solid var(--line) }

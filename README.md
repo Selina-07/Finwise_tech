@@ -18,6 +18,18 @@ Create an account on first use. Each account has its own tracker, which starts e
 
 To deploy, set `PUBLIC_URL` to your HTTPS address and `DATA_DIR` to a folder on a persistent disk.
 
+### Subscription email reminders
+
+FinWise can email the signed-in account one day before a subscription renews. In-app alerts and browser notifications remain independent.
+
+1. The server operator needs a [verified sending domain](https://resend.com/docs/dashboard/domains/introduction) and a [Resend API key](https://resend.com/api-keys). Copy `.env.example` to `.env` beside `server.js`. Set `RESEND_API_KEY` and `FINWISE_FROM_EMAIL` (a sender address on that domain). Keep the key on the server. Git ignores `.env`.
+2. Start the server with `node --env-file=.env server.js`. A hosted server can use the same two environment variables with `node server.js`.
+3. Sign in and go to **Autopay → Subscription emails → Send verification code**. Enter the six digits sent to your account email within ten minutes, then select **Verify and enable**. Use **Turn off emails** at any time to stop.
+
+The server checks for renewals at 9 AM in the browser time zone recorded during setup. A reminder for a subscription due on the 15th goes out on the 14th. Subscriptions due together share one email. Monthly and yearly subscriptions use the last day of shorter months when needed. Cancelled subscriptions, bills and EMIs are excluded. Unchecking **In use** does not cancel a subscription.
+
+The browser can be closed. Keep the server running and online. If it restarts after 9 AM, it can catch up that day. It skips expired reminders. Email delivery uses [Resend](https://resend.com/docs/api-reference/emails/send-email), which receives the recipient address and message contents including subscription names, amounts and due dates. Without both server settings, Autopay shows email as unavailable.
+
 ### Moving existing data
 
 Opening `finwise.html` directly still uses the original browser storage. Keep the JavaScript, CSS, and `assets` files beside it. To move records from that version to SQLite, open the file in the same browser and profile you used before. Choose **Manage data → Download backup**. Then open the local server and choose **Manage data → Restore backup**. This includes goals, loans, recurring payments, scenarios and balances alongside transactions. Records from an earlier single-user database go to the first account you create.

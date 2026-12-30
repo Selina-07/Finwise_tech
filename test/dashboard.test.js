@@ -108,10 +108,10 @@ test('serves the dashboard assets and rejects malformed data and cross-origin wr
   t.after(server.close);
   const api = await server.signUp('a@example.com');
   assert.match(await (await fetch(server.root, {headers:{cookie:api.cookie}})).text(), /name="finwise-api"/);
-  for (const file of ['finwise.html','dashboard.css','finance.js','storage.js','dashboard.js','assets/inter.woff2']) {
+  for (const file of ['finwise.html','dashboard.css','finance.js','storage.js','dashboard.js','reminder-settings.js','assets/inter.woff2']) {
     assert.equal((await fetch(server.root + '/' + file, {headers:{cookie:api.cookie}})).status, 200);
   }
-  for (const file of ['server.js','data/finwise.sqlite','.git/config']) {
+  for (const file of ['server.js','reminders.js','.env','data/finwise.sqlite','.git/config']) {
     assert.equal((await fetch(server.root + '/' + file, {headers:{cookie:api.cookie}})).status, 404);
   }
   assert.equal((await api.write({}, 0)).status, 400);
