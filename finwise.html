@@ -3,52 +3,30 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>FinWise</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<style>
-/* one calm palette: navy base, teal accent, soft coral for spending */
-:root{color-scheme:dark;--bg:#0b111c;--panel:#121b2a;--line:#223048;--text:#dbe4ef;--mute:#8fa0b8;--teal:#5cc8b8;--coral:#e08a84;--sand:#d9b978}
-*{box-sizing:border-box}
-body{margin:0;background:radial-gradient(900px 500px at 80% -10%,#16304055,transparent),var(--bg);color:var(--text);font:14px system-ui,sans-serif;display:flex;min-height:100vh}
-nav{width:200px;background:#0e1624;border-right:1px solid var(--line);padding:16px;flex:none}
-nav h2{color:var(--teal);margin:4px 0 18px}
-nav button{display:block;width:100%;text-align:left;background:none;color:var(--mute)}
-nav button.on{background:#5cc8b826;color:var(--teal);box-shadow:inset 3px 0 var(--teal)}
-main{flex:1;padding:22px;min-width:0}
-h1{margin:0 0 14px;font-weight:600}
-h3{margin:0 0 10px;font-size:15px;font-weight:600}
-button,input,select{font:inherit;border-radius:8px;border:1px solid var(--line);background:#182336;color:var(--text);padding:8px 11px;margin:2px;transition:.2s}
-button{cursor:pointer}
-button:hover{border-color:var(--teal);box-shadow:0 0 14px #5cc8b855}
-.go{background:var(--teal);border-color:var(--teal);color:#06201c;font-weight:600}
-.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:14px;margin-bottom:14px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px;overflow-x:auto;transition:.25s}
-.card:hover{border-color:#5cc8b888;box-shadow:0 0 22px #5cc8b833}
-.grid .card{margin:0}
-.grid .card:hover{transform:translateY(-3px)}
-.link{cursor:pointer}
-.card b.big{display:block;font-size:25px;margin-top:6px}
-table{width:100%;border-collapse:collapse}
-td,th{padding:8px;text-align:left;border-bottom:1px solid var(--line)}
-th{color:var(--mute);font-weight:500}
-tr:hover td{background:#5cc8b80f}
-li{margin:6px 0}
-.g{color:var(--teal)}
-.r{color:var(--coral)}
-.y{color:var(--sand)}
-.due{border-color:var(--sand)}
-@media(max-width:700px){body{display:block}nav{width:auto}nav button{display:inline-block;width:auto}}
-</style>
+<title>Dashboard · FinWise</title>
+<!-- finwise-api -->
+<link rel="stylesheet" href="dashboard.css">
+<script src="finance.js"></script>
 </head>
 <body>
-<nav id="nav"></nav>
-<main id="main"></main>
+<button class="scrim" aria-label="Close navigation" onclick="toggleNav(false)"></button>
+<nav id="nav" aria-label="Main"></nav>
+<div class="workspace">
+  <div id="storage-error" role="alert" hidden>
+    <span id="storage-message"></span>
+    <button onclick="downloadBackup()">Download backup</button>
+    <button id="retry" onclick="save()">Retry</button>
+  </div>
+  <main id="main" aria-label="FinWise"></main>
+</div>
+<dialog id="dialog" aria-labelledby="dialog-title"></dialog>
+<script src="storage.js"></script>
 <script>
 // ---------- helpers ----------
 const $ = id => document.getElementById(id);
 const num = id => Number($(id).value) || 0;
-const money = v => '₹' + Math.round(v).toLocaleString('en-IN');
+const rupees = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR', minimumFractionDigits:0, maximumFractionDigits:2});
+const money = v => rupees.format(v);
 const esc = s => String(s).replace(/[&<>"]/g, c => '&#' + c.charCodeAt(0) + ';');
 const ymd = d => d.getFullYear() + '-' + String(d.getMonth()+1).padStart(2,'0') + '-' + String(d.getDate()).padStart(2,'0');
 const sum = a => a.reduce((s,x) => s + x, 0);
@@ -56,14 +34,6 @@ const card = (t,h) => `<div class="card"><h3>${t}</h3>${h}</div>`;
 const stat = (t,v,c) => `<div class="card">${t}<b class="big ${c}">${v}</b></div>`;
 const table = (head,rows) => `<table><tr>${head.map(h=>'<th>'+h+'</th>').join('')}</tr>${rows.map(r=>'<tr><td>'+r.join('</td><td>')+'</td></tr>').join('')}</table>`;
 const field = (id,label,type='number') => `<input id="${id}" type="${type}" placeholder="${label}" aria-label="${label}">`;
-
-// ---------- data (saved in this browser) ----------
-const EMPTY = {tx:[], rec:[], loans:[], goals:[], bal:0, scen:[]};
-let S = JSON.parse(JSON.stringify(EMPTY));
-try { Object.assign(S, JSON.parse(localStorage.getItem('finwise') || '{}')); } catch(e) {}
-function save(){
-  try { localStorage.setItem('finwise', JSON.stringify(S)); } catch(e) {}
-}
 
 // ---------- categorization: keyword rules ----------
 const RULES = {
@@ -122,10 +92,12 @@ function readRows(rows){
       else if (/^(cr|credit|income)/i.test(t)) a = Math.abs(a);
       else if (!signed && category(n) !== 'Income') a = -Math.abs(a);
     }
-    if (d && n && a) {
-      added.push({d, n, a, c: (cat && r[cat]) || category(n), b: bal ? r[bal] : ''});
+    if (Finance.validDate(d) && n && Number.isFinite(a) && a) {
+      added.push({d, n, a, c: String((cat && r[cat]) || category(n)), b: bal ? r[bal] : ''});
     }
   });
+  if (!added.length) return alert('No transactions found. Check your dates and amounts.');
+  startPersonal();
   const latest = added.filter(t => t.b !== '').sort((x,y) => x.d.localeCompare(y.d)).pop();
   const newest = S.tx.map(t => t.d).sort().pop() || '';
   if (latest && latest.d >= newest) S.bal = clean(latest.b);
@@ -135,79 +107,48 @@ function readRows(rows){
   added = added.filter(t => !old.has(t.d + t.n + t.a));
   S.tx = S.tx.concat(added);
   syncRecurring();
+  month = '';
   save();
+  $('dialog').close();
   render();
   alert(`Added ${added.length} new transactions (${total - added.length} already saved). Autopay and Debts are updated.`);
 }
 
-async function importFile(file){
-  try {
-    const wb = XLSX.read(await file.arrayBuffer(), {type:'array', raw:true, cellDates:true});
-    const sheet = wb.Sheets[wb.SheetNames[0]];
-    const rows = /\.json$/i.test(file.name) ? JSON.parse(await file.text()) : XLSX.utils.sheet_to_json(sheet, {defval:''});
-    readRows(rows);
-  } catch(e) {
-    alert('Could not read this file. Use CSV, Excel, TXT or JSON.');
-  }
+// Only request the existing external libraries for features that need them.
+function loadLibrary(name) {
+  if (window[name]) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = name === 'Chart'
+      ? 'https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js'
+      : 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.appendChild(script);
+  });
 }
 
-// ---------- sample data ----------
-function sample(){
-  S = JSON.parse(JSON.stringify(EMPTY));
-  const now = new Date();
-  for (let i = 5; i >= 0; i--) {
-    const add = (day,n,a) => {
-      const d = ymd(new Date(now.getFullYear(), now.getMonth()-i, day));
-      if (d <= ymd(now)) S.tx.push({d, n, a, c: category(n)});
-    };
-    add(1,'Salary',45000);
-    add(3,'House rent',-12000);
-    add(5,'Bike loan EMI',-4200);
-    add(8,'Netflix', i < 2 ? -649 : -499);
-    add(9,'Spotify',-119);
-    add(10,'Gym membership',-1200);
-    add(12,'BigBasket groceries',-3800);
-    add(15,'Electricity bill',-1400 - i*20);
-    add(18,'Swiggy food', i === 0 ? -6500 : -2200);
-    add(22,'Amazon shopping',-2500);
-    add(25,'Uber travel',-1300);
+async function importFile(file){
+  if (!file) return;
+  try {
+    if (/\.json$/i.test(file.name)) {
+      const data = JSON.parse(await file.text());
+      if (Finance.validState(data)) return restoreBackup(file);
+      return readRows(data);
+    }
+    await loadLibrary('XLSX');
+    const wb = XLSX.read(await file.arrayBuffer(), {type:'array', raw:true, cellDates:true});
+    readRows(XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], {defval:''}));
+  } catch(e) {
+    alert('Could not read this file. Use CSV, Excel, TXT or JSON. Spreadsheet imports need an internet connection.');
   }
-  S.bal = 18000;
-  S.loans = [{n:'Bike loan', p:80000, r:12, e:4200}, {n:'Phone loan', p:20000, r:18, e:1800}];
-  S.goals = [{n:'Emergency fund', t:100000, s:25000, m:12}];
-  detect().forEach(x => S.rec.push(x));
-  save();
-  render();
 }
 
 // ---------- analysis engine ----------
 const monthOf = t => t.d.slice(0,7);
-function monthly(){
-  const m = {};
-  S.tx.forEach(t => {
-    const k = monthOf(t);
-    m[k] = m[k] || {inc:0, exp:0, cats:{}};
-    if (t.a > 0) m[k].inc += t.a;
-    else {
-      m[k].exp -= t.a;
-      m[k].cats[t.c] = (m[k].cats[t.c] || 0) - t.a;
-    }
-  });
-  return m;
-}
-// averages over the last 3 full months (all months if there is no history)
-function averages(){
-  const m = monthly();
-  let keys = Object.keys(m).sort().filter(k => k < ymd(new Date()).slice(0,7)).slice(-3);
-  if (!keys.length) keys = Object.keys(m);
-  const n = keys.length || 1;
-  const inc = sum(keys.map(k => m[k].inc)) / n;
-  const exp = sum(keys.map(k => m[k].exp)) / n;
-  return {inc, exp, left: inc - exp};
-}
 // recurring = same name, expense, seen in 2+ months, similar amount
 function detect(){
-  const g = {};
+  const g = Object.create(null);
   S.tx.filter(t => t.a < 0).forEach(t => {
     const k = t.n.toLowerCase().replace(/[0-9]/g,'').trim();
     (g[k] = g[k] || []).push(t);
@@ -263,25 +204,6 @@ function forecast(extra = {}){
   }
   return {points, low, lowDate, short};
 }
-function health(extra = {}){
-  const av = averages();
-  const fileEmi = sum(S.rec.filter(r => r.type === "EMI").map(r => r.a));
-  const emi = Math.max(sum(S.loans.map(l => l.e)), fileEmi) + (extra.emi || 0); // avoid counting twice
-  const inc = av.inc || 1;
-  const rate = (av.left - (extra.emi || 0)) / inc;
-  const dti = emi / inc;
-  const cover = Math.max(0, S.bal - (extra.once || 0) + sum(S.goals.filter(g => /emergency/i.test(g.n)).map(g => g.s))) / (av.exp || 1);
-  const ms = Object.values(monthly());
-  const steady = ms.filter(m => m.inc > m.exp).length / (ms.length || 1);
-  const clamp = x => Math.max(0, Math.min(1,x));
-  const parts = [
-    ['Savings rate', 30*clamp(rate/0.2), 30, `${Math.round(rate*100)}% of income saved (target 20%)`],
-    ['Debt-to-income', 25*clamp((0.5-dti)/0.3), 25, `${Math.round(dti*100)}% goes to EMIs (keep under 20%)`],
-    ['Emergency fund', 25*clamp(cover/6), 25, `${cover.toFixed(1)} months covered (target 6)`],
-    ['Consistency', 20*steady, 20, `${Math.round(steady*100)}% of months you spent less than you earned`]
-  ];
-  return {score: S.tx.length ? Math.round(sum(parts.map(p => p[1]))) : 0, parts};
-}
 // blind spots: unusual rise, duplicates, price change, unused, untracked
 function blindSpots(){
   const out = [];
@@ -294,7 +216,7 @@ function blindSpots(){
       if (avg && v > avg*1.3) out.push(`Unusual rise in ${c}: ${money(v)} against a usual ${money(avg)}`);
     });
   }
-  const seen = {};
+  const seen = Object.create(null);
   S.tx.filter(t => t.a < 0).forEach(t => {
     const k = t.d + t.n + t.a;
     if (seen[k]) out.push(`Possible duplicate charge: ${t.n} ${money(-t.a)} on ${t.d}`);
@@ -350,29 +272,17 @@ const emiOf = (p,r,n) => r ? p*(r/1200) / (1 - Math.pow(1+r/1200, -n)) : p/n;
 let page = 'Dashboard';
 let charts = [];
 function draw(id,type,labels,sets,click){
-  if (!window.Chart) return;
-  charts.push(new Chart($(id), {type, data:{labels, datasets:sets}, options:{color:'#8fa0b8', onClick:(e,els) => click && els.length && click(els[0].index), onHover:(e,els) => e.native.target.style.cursor = click && els.length ? 'pointer' : 'default', interaction:{mode:'nearest', intersect:false}, elements:{point:{radius:0}, bar:{borderRadius:6}, arc:{borderWidth:0, hoverOffset:14}}}}));
+  if (!window.Chart) {
+    const canvas = $(id);
+    loadLibrary('Chart').then(() => {
+      if (canvas === $(id)) draw(id,type,labels,sets,click);
+    }).catch(() => canvas.replaceWith('Connect to the internet to load this chart.'));
+    return;
+  }
+  charts.push(new Chart($(id), {type, data:{labels, datasets:sets}, options:{color:'#63708b', onClick:(e,els) => click && els.length && click(els[0].index), onHover:(e,els) => e.native.target.style.cursor = click && els.length ? 'pointer' : 'default', interaction:{mode:'nearest', intersect:false}, elements:{point:{radius:0}, bar:{borderRadius:6}, arc:{borderWidth:0, hoverOffset:14}}}}));
 }
 const PAGES = {
-  Dashboard(){
-    const av = averages();
-    const m = monthly();
-    const keys = Object.keys(m).sort();
-    const k = m[month] ? month : keys[keys.length-1];
-    const cur = m[k] || {inc:0, exp:0, cats:{}};
-    const go = (to,html) => html.replace('class="card"', `class="card link" onclick="page='${to}';render()"`);
-    const h = health();
-    const debt = sum(S.loans.map(l => l.p));
-    const saved = sum(S.goals.map(g => g.s));
-    $('main').innerHTML += `${reminders()}<p>Month: <select onchange="month=this.value;render()">${keys.map(x => `<option ${x===k?'selected':''}>${x}</option>`).join('')}</select></p><div class="grid">${go('Transactions',stat('Income',money(cur.inc),'g'))}${go('Spending',stat('Expenses',money(cur.exp),'r'))}${go('Cash flow',stat('Balance',money(S.bal),''))}${go('Goals',stat('Goal savings',money(saved),'g'))}${go('Debts',stat('Debt',money(debt),'r'))}${go('Health',stat('Health score',h.score+'/100','y'))}</div>
-      <p>Current bank balance: <input type="number" value="${S.bal}" onchange="S.bal=Number(this.value);save();render()"></p>
-      ${card('Alerts',bullets(alerts()))}
-      <div class="grid">${card('Income and expenses','<canvas id="c1"></canvas>')}${card('Spending by category (click a slice)','<canvas id="c2"></canvas>')}</div><div id="drill"></div>
-      ${card('Upcoming payments',table(['Name','Due','Amount'], S.rec.map(r => [nextDue(r),r]).sort((a,b) => a[0]-b[0]).slice(0,6).map(([d,r]) => [esc(r.n),ymd(d),money(r.a)])))}
-      <p>Average monthly surplus: ${money(av.left)}</p>`;
-    draw('c1','bar',keys,[{label:'Income',data:keys.map(k=>m[k].inc),backgroundColor:'#5cc8b8'},{label:'Expenses',data:keys.map(k=>m[k].exp),backgroundColor:'#e08a84'}], i => { month = keys[i]; render(); });
-    draw('c2','doughnut',Object.keys(cur.cats),[{data:Object.values(cur.cats),backgroundColor:['#5cc8b8','#4a9fb5','#6f88c9','#9a86c4','#c4849f','#e08a84','#d9b978','#8fb39a']}], i => drill(Object.keys(cur.cats)[i], k));
-  },
+  Dashboard(){ renderDashboard(); },
   Transactions(){
     $('main').innerHTML += card('Add a transaction', field('td','Date','date') + field('tn','Description','text') + field('ta','Amount (minus for expense)') + '<button class="go" onclick="addTx()">Add transaction</button>')
       + card('All transactions', '<input placeholder="Search" oninput="rows(this.value)"><button onclick="exportCSV()">Export CSV</button><div id="list"></div>');
@@ -440,14 +350,21 @@ const PAGES = {
 // ---------- actions ----------
 const edit = (i,k,v) => `<input type="number" style="width:100px" value="${v}" onchange="S.loans[${i}].${k}=Number(this.value);save();render()">`;
 let month = '';
-// click a slice to see its transactions
-function drill(cat,k){
-  const list = S.tx.filter(t => t.c === cat && monthOf(t) === k && t.a < 0);
-  $('drill').innerHTML = card(esc(cat) + ' in ' + k, table(['Date','Description','Amount'], list.map(t => [t.d, esc(t.n), money(-t.a)])));
+const dismissed = new WeakSet();
+function handleReminder(i, cancel) {
+  const payment = S.rec[i];
+  if (cancel) {
+    payment.cancel = true;
+    save();
+  } else {
+    dismissed.add(payment);
+  }
+  $('dialog').close();
+  render();
 }
 function reminders(){
-  return S.rec.map((r,i) => ({r,i,days:daysTo(nextDue(r))})).filter(x => !x.r.cancel && x.days <= 1).map(x => `<div class="card due">${esc(x.r.n)} (${money(x.r.a)}) renews ${x.days ? 'tomorrow' : 'today'}.
-    <button onclick="this.parentNode.remove()">Let it happen</button><button onclick="S.rec[${x.i}].cancel=true;save();render()">I will cancel it</button></div>`).join('');
+  return S.rec.map((r,i) => ({r,i,days:daysTo(nextDue(r))})).filter(x => !x.r.cancel && !dismissed.has(x.r) && x.days <= 1).map(x => `<div class="card due">${esc(x.r.n)} (${money(x.r.a)}) renews ${x.days ? 'tomorrow' : 'today'}.
+    <button onclick="handleReminder(${x.i},false)">Let it happen</button><button onclick="handleReminder(${x.i},true)">I will cancel it</button></div>`).join('');
 }
 const del = (list,i) => `<button onclick="S.${list}.splice(${i},1);save();render()">Delete</button>`;
 function rows(q){
@@ -458,14 +375,17 @@ function addTx(){
   const d = $('td').value;
   const n = $('tn').value;
   const a = num('ta');
-  if (!d || !n || !a) return alert('Fill date, description and amount');
+  if (!Finance.validDate(d) || !n || !a) return alert('Fill date, description and amount');
+  startPersonal();
   S.tx.push({d, n, a, c: category(n)});
-  S.bal += a;
+  S.bal = Math.round((S.bal + a) * 100) / 100;
+  month = d.slice(0,7);
   save();
   render();
 }
 function addRec(){
   if (!$('rn').value || !num('ra') || !num('rd')) return alert('Fill name, amount and day');
+  startPersonal();
   S.rec.push({n:$('rn').value, a:num('ra'), day:num('rd'), type:$('rt').value, every:num('re'), mon:num('rm') || 1, used:true});
   save();
   render();
@@ -488,18 +408,21 @@ function track(){
 }
 function addGoal(){
   if (!$('gn').value || !num('gt')) return alert('Fill goal name and target');
+  startPersonal();
   S.goals.push({n:$('gn').value, t:num('gt'), s:num('gs'), m:num('gm') || 12});
   save();
   render();
 }
 function addLoan(){
   if (!$('ln').value || !num('lp') || !num('le')) return alert('Fill name, outstanding and EMI');
+  startPersonal();
   S.loans.push({n:$('ln').value, p:num('lp'), r:num('lr'), e:num('le')});
   save();
   render();
 }
 function simulate(){
   const emi = num('wp') ? emiOf(num('wp'), num('wr'), num('wm') || 12) : 0;
+  startPersonal();
   S.scen.push({n:$('wn').value || 'Scenario ' + (S.scen.length+1), emi, once:num('wo')});
   save();
   render();
@@ -527,7 +450,7 @@ function ask(){
   else if (/debt|loan|emi/.test(q)) ans = `You owe ${money(sum(S.loans.map(l=>l.p)))} with EMIs of ${money(sum(S.loans.map(l=>l.e)))}. Pay the highest rate first.`;
   else if (/sav|budget|goal/.test(q)) ans = `Your surplus is about ${money(av.left)}. A starting budget: needs ${money(av.inc*0.5)}, wants ${money(av.inc*0.3)}, savings ${money(av.inc*0.2)}.`;
   else if (/spen|expense|where/.test(q)) {
-    const total = {};
+    const total = Object.create(null);
     S.tx.filter(t => t.a < 0).forEach(t => total[t.c] = (total[t.c] || 0) - t.a);
     ans = 'Your biggest categories:' + bullets(Object.entries(total).sort((a,b) => b[1]-a[1]).slice(0,3).map(([c,v]) => esc(c)+' '+money(v)));
   }
@@ -545,13 +468,14 @@ function notify(){
 function render(){
   charts.forEach(c => c.destroy());
   charts = [];
-  $('nav').innerHTML = '<h2>FinWise</h2>' + Object.keys(PAGES).map(p => `<button class="${p===page?'on':''}" onclick="page='${p.replace("'","")}';render()">${p}</button>`).join('');
-  $('main').innerHTML = `<h1>${page}</h1><label class="card" style="display:block">Import a bank or UPI statement (CSV, Excel, TXT, JSON) <input type="file" accept=".csv,.xlsx,.xls,.txt,.json,.tsv" onchange="importFile(this.files[0])"><button class="go" onclick="sample()">Load sample data</button><button onclick="if(confirm('Erase all data?')){S=JSON.parse(JSON.stringify(EMPTY));save();render()}">Reset</button></label>`;
+  document.title = page + ' · FinWise';
+  renderShell();
   PAGES[page]();
 }
-render();
-notify();
-setInterval(notify, 3600000);
+</script>
+<script src="dashboard.js"></script>
+<script>
+initialize();
 </script>
 </body>
 </html>
