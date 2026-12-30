@@ -97,14 +97,11 @@ const Finance = (() => {
         inc ? `${pct(habit)} of income goes to food, shopping and subscriptions (target 30% or less)` : noIncome,
         inc ? `Cut about ${money(optional - 0.3 * inc)} a month from food, shopping or subscriptions` : 'Add your income transactions']
     ];
-    const points = parts.map(p => Math.round(p[1]));
-
-    const points = parts.map(p => Math.round(p[1]));
 
     return {
-      score: state.tx.length ? sum(points) : 0,
-      parts
-    };
+    score: state.tx.length ? Math.round(sum(parts.map(p => p[1]))) : 0,
+    parts
+};
 
   }
 
