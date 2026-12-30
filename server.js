@@ -6,6 +6,7 @@ const {mkdirSync, readFileSync} = require('node:fs');
 const path = require('node:path');
 const Finance = require('./finance');
 const Debt = require('./debt');
+const Goals = require('./goals');
 const {createAuth} = require('./auth');
 const {createReminders, resendMailer} = require('./reminders');
 
@@ -15,6 +16,7 @@ const files = new Map([
   ['/dashboard.css', 'dashboard.css'], ['/storage.js', 'storage.js'],
   ['/debt.js', 'debt.js'], ['/debts-page.js', 'debts-page.js'],
   ['/health-page.js', 'health-page.js'],
+  ['/goals.js', 'goals.js'], ['/goals-page.js', 'goals-page.js'],
   ['/reminder-settings.js', 'reminder-settings.js'],
   ['/login', 'login.html'], ['/register', 'login.html'],
   ['/login.css', 'login.css'], ['/login.js', 'login.js'],
@@ -120,7 +122,8 @@ function startServer(filename, {publicUrl, mailer, now} = {}) {
       }
       const debts = url.pathname === '/api/debts';
       const healthRoute = url.pathname === '/api/health';
-      if (!debts && !healthRoute && url.pathname !== '/api/dashboard') return error(404, 'Not found');
+      const goalsRoute = url.pathname === '/api/goals';
+      if (!debts && !healthRoute && !goalsRoute && url.pathname !== '/api/dashboard') return error(404, 'Not found');
       if (!user) return error(401, 'Please sign in');
       const today = url.searchParams.get('today') ?? new Date().toISOString().slice(0, 10);
       if (!Finance.validDate(today)) return error(400, 'Invalid date');
@@ -129,6 +132,13 @@ function startServer(filename, {publicUrl, mailer, now} = {}) {
         const row = read.get(user.id);
         const state = JSON.parse(row.state) || Finance.empty();
         return json(200, {revision: row.revision, ...Debt.analyze(state, Finance.summarize(state, today))});
+      }
+      if (goalsRoute) {
+        if (req.method !== 'GET') return error(405, 'Use GET');
+        const row = read.get(user.id);
+        const state = JSON.parse(row.state) || Finance.empty();
+        const surplus = Finance.summarize(state, today).averages.left;
+        return json(200, {revision: row.revision, ...Goals.analyze(state, surplus, today)});
       }
       if (healthRoute) {
         if (req.method !== 'GET') return error(405, 'Use GET');

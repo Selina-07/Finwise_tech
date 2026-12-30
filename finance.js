@@ -22,7 +22,10 @@ const Finance = (() => {
         && (l.closed === undefined || typeof l.closed === 'boolean')
         && (l.history === undefined || (Array.isArray(l.history) && l.history.every(h =>
           h && validDate(h.d) && [h.amount, h.interest, h.principal].every(numeric)))))
-      && records(s.goals, g => [g.s, g.t, g.m].every(numeric))
+      && records(s.goals, g => [g.s, g.t, g.m].every(numeric)
+        && (g.start === undefined || validDate(g.start))
+        && (g.history === undefined || (Array.isArray(g.history) && g.history.every(h =>
+          h && validDate(h.d) && numeric(h.amount)))))
       && (s.scores === undefined || (Array.isArray(s.scores) && s.scores.every(x =>
         x && /^\d{4}-\d{2}$/.test(x.m) && numeric(x.score) && Array.isArray(x.points) && x.points.every(numeric))))
       && records(s.scen, x => numeric(x.emi) && numeric(x.once));
