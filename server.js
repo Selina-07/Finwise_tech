@@ -6,6 +6,7 @@ const path = require("node:path");
 const Finance = require("./finance");
 const Debt = require("./debt");
 const Goals = require("./goals");
+const { askAI } = require("./assistant");
 const { openDatabase } = require("./db");
 const { createAuth } = require("./auth");
 const { createReminders, resendMailer } = require("./reminders");
@@ -24,18 +25,22 @@ const files = new Map([
   ["/goals-page.js", "goals-page.js"],
   ["/autopay-page.js", "autopay-page.js"],
   ["/cashflow-page.js", "cashflow-page.js"],
+  ["/assistant-page.js", "assistant-page.js"],
   ["/reminder-settings.js", "reminder-settings.js"],
   ["/login", "login.html"],
   ["/register", "login.html"],
   ["/login.css", "login.css"],
   ["/login.js", "login.js"],
   ["/assets/inter.woff2", "assets/inter.woff2"],
+  ["/assets/logo.png", "assets/logo.png"],
+  ["/assets/favicon.png", "assets/favicon.png"],
 ]);
 const types = {
   ".html": "text/html; charset=utf-8",
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".woff2": "font/woff2",
+  ".png": "image/png",
 };
 const maxBytes = 12 * 1024 * 1024;
 
@@ -208,6 +213,16 @@ function startServer(filename, { publicUrl, mailer, now } = {}) {
         return message
           ? error(status, message)
           : json(200, reminders.settings(user));
+      }
+
+      if (url.pathname === "/api/assistant") {
+        if (!user) return error(401, "Please sign in");
+        if (req.method !== "POST") return error(405, "Use POST");
+        const body = await readBody(30000);
+        if (!body) return;
+        const question = String(body.data?.question || "").slice(0, 500);
+        if (!question) return error(400, "Ask a question");
+        return json(200, { answer: await askAI({ ...body.data, question }) });
       }
 
       const debts = url.pathname === "/api/debts";

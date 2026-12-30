@@ -16,7 +16,7 @@ $('theme').onclick = () => {
 document.body.classList.toggle('registering', registering);
 $('password').autocomplete = registering ? 'new-password' : 'current-password';
 if (registering) {
-  document.title = 'Create Account · FinWise';
+  document.title = 'FinWise';
   $('title').textContent = 'Create an account';
   $('subtitle').textContent = 'Start tracking your money';
   $('submit').textContent = 'Create account';
