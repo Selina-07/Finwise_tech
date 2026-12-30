@@ -5,6 +5,7 @@ const {once} = require('node:events');
 const {DatabaseSync} = require('node:sqlite');
 const {startServer} = require('../server');
 const {createReminders, resendMailer} = require('../reminders');
+const Finance = require('../finance');
 
 const user = {id: 1, email: 'alice@example.com'};
 const request = {action: 'request', timeZone: 'Asia/Kolkata'};
@@ -122,6 +123,46 @@ test('9 AM local digest clamps monthly and yearly renewals and survives restart'
   f.time = Date.parse('2029-03-30T16:00:00Z');
   await f.service.run();
   assert.equal(f.mail.length, 2);
+});
+
+test('30-day cycles count from purchase through short months and leap years', () => {
+  const plan = {type:'Subscription', intervalDays:30, startDate:'2028-01-30', a:100};
+  assert.equal(Finance.nextPaymentDate(plan, '2027-01-01'), '2028-02-29');
+  assert.equal(Finance.nextPaymentDate(plan, '2028-01-30'), '2028-02-29');
+  assert.equal(Finance.nextPaymentDate(plan, '2028-02-29'), '2028-02-29');
+  assert.equal(Finance.nextPaymentDate(plan, '2028-03-01'), '2028-03-30');
+  assert.equal(Finance.nextPaymentDate(plan, '2028-03-31'), '2028-04-29');
+  assert.equal(Finance.annualCost(plan, '2028-01-30'), 1200);
+  assert.equal(Finance.annualCost(plan, '2028-02-28'), 1300);
+  assert.equal(Finance.validSchedule({...plan, startDate:'2027-02-29'}), false);
+  assert.equal(Finance.validSchedule({...plan, type:'Bill'}), false);
+  assert.equal(Finance.validSchedule({...plan, intervalDays:0}), false);
+});
+
+test('30-day emails start the day before the first renewal and repeat once per cycle', async t => {
+  const plan = {n:'Video', type:'Subscription', used:true, a:499, startDate:'2026-12-01', intervalDays:30};
+  const f = fixture(t, [plan, {...plan, n:'Stopped', cancel:true}]);
+  f.time = Date.parse('2026-11-30T03:30:00Z');
+  await f.enable();
+  await f.service.run();
+  assert.equal(f.mail.length, 0);
+  for (const [i, [remind, due]] of [
+    ['2026-12-30','2026-12-31'], ['2027-01-29','2027-01-30'], ['2027-02-28','2027-03-01']
+  ].entries()) {
+    f.time = Date.parse(remind + 'T03:29:00Z');
+    await f.service.run();
+    assert.equal(f.mail.length, i);
+    f.time += 60_000;
+    await f.service.run();
+    await f.create().run();
+    assert.equal(f.mail.length, i + 1);
+    assert.ok(f.mail[i].text.includes(due));
+    assert.match(f.mail[i].text, /Video.*₹499/);
+    assert.doesNotMatch(f.mail[i].text, /Stopped/);
+    f.time += 86400000;
+    await f.service.run();
+    assert.equal(f.mail.length, i + 1);
+  }
 });
 
 test('failed delivery retries with the same provider key and never sends a day late', async t => {
