@@ -23,6 +23,8 @@ const Finance = (() => {
         && (l.history === undefined || (Array.isArray(l.history) && l.history.every(h =>
           h && validDate(h.d) && [h.amount, h.interest, h.principal].every(numeric)))))
       && records(s.goals, g => [g.s, g.t, g.m].every(numeric))
+      && (s.scores === undefined || (Array.isArray(s.scores) && s.scores.every(x =>
+        x && /^\d{4}-\d{2}$/.test(x.m) && numeric(x.score) && Array.isArray(x.points) && x.points.every(numeric))))
       && records(s.scen, x => numeric(x.emi) && numeric(x.once));
   }
 
@@ -44,6 +46,7 @@ const Finance = (() => {
     const inc = mean('inc'), exp = mean('exp');
     const report = {
       months,
+      window,
       averages: {inc, exp, left: inc - exp},
       saved: sum(state.goals.map(g => g.s)),
       target: sum(state.goals.map(g => g.t)),
@@ -54,21 +57,42 @@ const Finance = (() => {
     return report;
   }
 
+  // Five factors, 100 points. Each entry: [name, points, maximum, why, how to improve].
   function health(state, report, extra = {}) {
-    const av = report.averages;
-    const inc = av.inc || 1;
-    const rate = (av.left - (extra.emi || 0)) / inc;
-    const dti = (report.emi + (extra.emi || 0)) / inc;
-    const emergency = sum(state.goals.filter(g => /emergency/i.test(g.n)).map(g => g.s));
-    const cover = Math.max(0, state.bal - (extra.once || 0) + emergency) / (av.exp || 1);
-    const ms = Object.values(report.months);
-    const steady = ms.filter(m => m.inc > m.exp).length / (ms.length || 1);
+    const {inc, exp, left} = report.averages;
+    const money = x => '₹' + Math.round(x).toLocaleString('en-IN');
     const clamp = x => Math.max(0, Math.min(1, x));
+    const pct = x => Math.round(x * 100) + '%';
+    const emi = report.emi + (extra.emi || 0);
+    const surplus = left - (extra.emi || 0);
+    const rate = inc ? surplus / inc : 0;
+    const dti = inc ? emi / inc : 0;
+    const funds = Math.max(0, state.bal - (extra.once || 0)
+      + sum(state.goals.filter(g => /emergency/i.test(g.n)).map(g => g.s)));
+    const cover = exp ? funds / exp : 0;
+    const ms = Object.values(report.months);
+    const good = ms.filter(m => m.inc > m.exp).length;
+    // Non-essential spending, over the same months as the averages.
+    const optional = sum(report.window.map(k => sum(['Food', 'Shopping', 'Subscriptions']
+      .map(c => report.months[k].cats[c] || 0)))) / (report.window.length || 1);
+    const habit = inc ? optional / inc : 0;
+    const noIncome = 'No income recorded yet';
     const parts = [
-      ['Savings rate', 30*clamp(rate/0.2), 30, `${Math.round(rate*100)}% of income saved (target 20%)`],
-      ['Debt-to-income', 25*clamp((0.5-dti)/0.3), 25, `${Math.round(dti*100)}% goes to EMIs (keep under 20%)`],
-      ['Emergency fund', 25*clamp(cover/6), 25, `${cover.toFixed(1)} months covered (target 6)`],
-      ['Consistency', 20*steady, 20, `${Math.round(steady*100)}% of months you spent less than you earned`]
+      ['Savings rate', 25 * clamp(rate / 0.2), 25,
+        inc ? `${pct(rate)} of income saved (target 20% or more)` : noIncome,
+        inc ? `Save about ${money(0.2 * inc - surplus)} more a month` : 'Add your income transactions'],
+      ['Savings consistency', ms.length ? 15 * good / ms.length : 0, 15,
+        `You spent less than you earned in ${good} of ${ms.length} months`,
+        'Keep each month\'s spending below that month\'s income'],
+      ['Debt-to-income', inc ? 25 * clamp((0.5 - dti) / 0.3) : emi ? 0 : 25, 25,
+        inc ? `${pct(dti)} of income goes to EMIs (target 20% or less)` : noIncome,
+        inc ? `Bring EMIs down by about ${money(emi - 0.2 * inc)} a month, and avoid new loans` : 'Add your income transactions'],
+      ['Emergency fund', 20 * clamp(cover / 6), 20,
+        exp ? `${cover.toFixed(1)} months of expenses covered (target 6)` : 'No expenses recorded yet',
+        exp ? `Build up ${money(6 * exp - funds)} more, for example with an "Emergency fund" goal` : 'Add your expense transactions'],
+      ['Spending habits', inc ? 15 * clamp((0.5 - habit) / 0.2) : 0, 15,
+        inc ? `${pct(habit)} of income goes to food, shopping and subscriptions (target 30% or less)` : noIncome,
+        inc ? `Cut about ${money(optional - 0.3 * inc)} a month from food, shopping or subscriptions` : 'Add your income transactions']
     ];
     return {score: state.tx.length ? Math.round(sum(parts.map(p => p[1]))) : 0, parts};
   }

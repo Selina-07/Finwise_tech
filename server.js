@@ -12,6 +12,7 @@ const files = new Map([
   ['/finance.js', 'finance.js'], ['/dashboard.js', 'dashboard.js'],
   ['/dashboard.css', 'dashboard.css'], ['/storage.js', 'storage.js'],
   ['/debt.js', 'debt.js'], ['/debts-page.js', 'debts-page.js'],
+  ['/health-page.js', 'health-page.js'],
   ['/assets/inter.woff2', 'assets/inter.woff2']
 ]);
 const types = {'.html': 'text/html', '.css': 'text/css', '.js': 'text/javascript', '.woff2': 'font/woff2'};
@@ -58,7 +59,8 @@ function startServer(filename) {
         return res.end(content);
       }
       const debts = url.pathname === '/api/debts';
-      if (!debts && url.pathname !== '/api/dashboard') return error(404, 'Not found');
+      const healthRoute = url.pathname === '/api/health';
+      if (!debts && !healthRoute && url.pathname !== '/api/dashboard') return error(404, 'Not found');
       const today = url.searchParams.get('today') ?? new Date().toISOString().slice(0, 10);
       if (!Finance.validDate(today)) return error(400, 'Invalid date');
       if (debts) {
@@ -66,6 +68,15 @@ function startServer(filename) {
         const row = read.get();
         const state = JSON.parse(row.state) || Finance.empty();
         return json(200, {revision: row.revision, ...Debt.analyze(state, Finance.summarize(state, today))});
+      }
+      if (healthRoute) {
+        if (req.method !== 'GET') return error(405, 'Use GET');
+        const row = read.get();
+        const state = JSON.parse(row.state) || Finance.empty();
+        const {score, parts} = Finance.summarize(state, today).health;
+        const factors = parts.map(([name, points, max, why, tip]) =>
+          ({name, points: Math.round(points), max, why, tip: points < max ? tip : null}));
+        return json(200, {revision: row.revision, score, factors, history: state.scores || []});
       }
       if (req.method === 'GET') {
         const row = read.get();
