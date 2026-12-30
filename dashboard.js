@@ -7,7 +7,7 @@ const paths = {
   Goals: 'M20.5 9A9 9 0 1 1 15 3.5M16.8 11a5 5 0 1 1-3.8-3.8M12 12l6-6m-1 1V4l3-3v3h3l-3 3Z',
   Debts: 'M2 7q0-2 2-2h16q2 0 2 2v10q0 2-2 2H4q-2 0-2-2zM2 10h20M6 15h4',
   Health: 'M2 12h5l3-9 4 18 3-9h5',
-  'What-if': 'M3 6h5m4 0h9M3 18h9m4 0h5M8 3h4v6H8zM12 15h4v6h-4z',
+  'Check scenarios': 'M3 6h5m4 0h9M3 18h9m4 0h5M8 3h4v6H8zM12 15h4v6h-4z',
   Assistant: 'm9 5 2.6 6.4L18 14l-6.4 2.6L9 23l-2.6-6.4L0 14l6.4-2.6ZM18 1l1.5 4.5L24 7l-4.5 1.5L18 13l-1.5-4.5L12 7l4.5-1.5Z',
   database: 'M4 6a8 3 0 1 0 16 0 8 3 0 1 0-16 0M4 6v12a8 3 0 0 0 16 0V6M4 12a8 3 0 0 0 16 0',
   menu: 'M3 6h18M3 12h18M3 18h18',
@@ -65,7 +65,7 @@ function renderShell() {
   $('nav').innerHTML = `
     <div class="brand">${logo}FinWise</div>
     <div class="nav-group"><span>Overview</span>${links(['Dashboard', 'Transactions', 'Spending', 'Autopay'])}</div>
-    <div class="nav-group"><span>Planning</span>${links(['Cash flow', 'Goals', 'Debts', 'Health', 'What-if'])}</div>
+    <div class="nav-group"><span>Planning</span>${links(['Cash flow', 'Goals', 'Debts', 'Health', 'Check scenarios'])}</div>
     <div class="nav-group assistant">${links(['Assistant'])}</div>
     <div class="nav-bottom">
       <button onclick="manageData()">${icon('database')}Manage data</button>

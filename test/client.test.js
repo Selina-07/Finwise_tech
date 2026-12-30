@@ -286,7 +286,7 @@ test('reset stays empty after a reload and all earlier pages remain accessible',
   const {run, element} = await app({storage});
   assert.equal(run('S.tx.length'), 0);
   assert.equal(run('Object.keys(PAGES).length'), 10);
-  for (const p of ['Transactions','Spending','Autopay','Cash flow','Goals','Debts','Health','What-if','Assistant','Dashboard']) {
+  for (const p of ['Transactions','Spending','Autopay','Cash flow','Goals','Debts','Health','Check scenarios','Assistant','Dashboard']) {
     run(`navigate('${p}')`);
     assert.ok(element('main').innerHTML.includes(`<h1>${p}</h1>`));
   }

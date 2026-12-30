@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Dashboard · FinWise</title>
+<link rel="icon" type="image/png" href="/assets/favicon.png">
 <!-- finwise-api -->
 <link rel="stylesheet" href="dashboard.css">
 <script src="finance.js"></script>
@@ -43,9 +44,9 @@ const RULES = {
   Food: /swiggy|zomato|restaurant|cafe|food/i,
   Groceries: /grocer|bigbasket|blinkit|dmart|mart/i,
   Subscriptions: /netflix|spotify|prime|hotstar|youtube|gym/i,
-  EMI: /emi|loan/i,
-  Bills: /electric|rent|recharge|broadband|water|gas|bill/i,
-  Travel: /uber|ola|metro|fuel|petrol|irctc/i,
+  EMI: /\bemi\b|\bloan\b/i,
+  Bills: /electric|\brent\b|recharge|broadband|water|gas|bill/i,
+  Travel: /uber|\bola\b|metro|fuel|petrol|irctc/i,
   Shopping: /amazon|flipkart|myntra|shop/i,
   Savings: /sip|mutual|deposit|invest/i
 };
@@ -179,7 +180,7 @@ function forecast(extra = {}){
   const today = ymd(new Date());
   const fixed = sum(S.rec.filter(r => !r.cancel).map(r => Finance.annualCost(r, today) / 12));
   const daily = Math.max(0, av.exp - fixed) / 30;
-  const pays = S.tx.filter(t => t.a > 0).sort((a,b) => a.d.localeCompare(b.d));
+  const pays = S.tx.filter(t => t.a > 0 && /salary|stipend/i.test(t.n)).sort((a,b) => a.d.localeCompare(b.d));
   const payday = pays.length ? Number(pays[pays.length-1].d.slice(8)) : 1;
   let bal = S.bal - (extra.once || 0);
   let low = bal;
@@ -276,13 +277,13 @@ const PAGES = {
   Goals(){}, // replaced in goals-page.js
   Debts(){}, // replaced in debts-page.js
   Health(){}, // replaced in health-page.js
-  'What-if'(){
+  'Check scenarios'(){
     $('main').innerHTML += card('Try a decision', field('wn','Scenario name','text') + field('wp','New loan amount') + field('wr','Rate %') + field('wm','Tenure (months)') + field('wo','Purchase or surprise expense') + '<button class="go" onclick="simulate()">Run scenario</button>')
       + card('Compare scenarios', table(['Scenario','New EMI','Surplus','Lowest balance','Health','Goal months','Verdict'], S.scen.map(s => {
         const extra = {emi:s.emi, once:s.once};
         const f = forecast(extra);
         const left = averages().left - s.emi;
-        const gap = sum(S.goals.map(g => g.t-g.s)) + s.once;
+        const gap = sum(S.goals.map(g => Math.max(0, g.t-g.s))) + s.once;
         return [esc(s.n), money(s.emi), money(left), money(f.low), health(extra).score, left > 0 ? Math.ceil(gap/left) : 'Stalled', f.low >= 0 && left > 0 ? '<span class="g">Affordable</span>' : '<span class="r">Risky</span>'];
       })) + '<button onclick="S.scen=[];save();render()">Clear scenarios</button>');
   },
@@ -395,6 +396,7 @@ function render(){
 <script src="goals-page.js"></script>
 <script src="cashflow-page.js"></script>
 <script src="autopay-page.js"></script>
+<script src="assistant-page.js"></script>
 <script src="reminder-settings.js"></script>
 <script>
 initialize();
