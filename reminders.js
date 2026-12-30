@@ -1,5 +1,6 @@
 ﻿'use strict';
 const {createHash, randomInt, randomUUID} = require('node:crypto');
+const Finance = require('./finance');
 const MINUTE = 60_000;
 
 function resendMailer(apiKey, from, send = fetch) {
@@ -26,12 +27,9 @@ function dueTomorrow(now, timeZone) {
   return new Date(Date.UTC(parts.year, parts.month - 1, parts.day + 1));
 }
 
-function subscriptions(records, due) {
-  const month = due.getUTCMonth() + 1;
-  const last = new Date(Date.UTC(due.getUTCFullYear(), month, 0)).getUTCDate();
-  return records.filter(r => r.type === 'Subscription' && !r.cancel &&
-    (r.every === 1 || (r.every === 12 && r.mon === month)) &&
-    Number.isInteger(r.day) && r.day <= 31 && Math.min(last, r.day) === due.getUTCDate());
+function subscriptions(records, date) {
+  return records.filter(r => r.type === 'Subscription' && !r.cancel && Finance.validSchedule(r)
+    && Finance.nextPaymentDate(r, date) === date);
 }
 
 function codeHash(id, code) {
@@ -130,7 +128,7 @@ function createReminders(db, {mailer, now = Date.now} = {}) {
         const date = due.toISOString().slice(0, 10);
         const row = tracker.get(id, zone, date, time);
         if (!row?.records) continue;
-        const items = subscriptions(JSON.parse(row.records), due);
+        const items = subscriptions(JSON.parse(row.records), date);
         if (!items.length) continue;
         const delivery = claim.get(id, date, randomUUID(), time + 5 * MINUTE, time);
         if (!delivery) continue;

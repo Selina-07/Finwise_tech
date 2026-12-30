@@ -6,14 +6,8 @@ const niceDate = d => shortDate(new Date(d + 'T00:00:00'));
 
 // payments due on one date
 function paymentsOn(date){
-  const d = new Date(date + 'T00:00:00');
-  const end = new Date(d.getFullYear(), d.getMonth()+1, 0).getDate(); // last day of month
-  return S.rec.filter(r => {
-    if (r.cancel) return false;
-    if (d.getDate() !== Math.min(r.day, end)) return false;
-    if (r.every !== 1 && d.getMonth()+1 !== r.mon) return false; // yearly: month must match
-    return !Debt.isPaid(S, r, date.slice(0,7));
-  }).map(r => ({date, n: r.n, a: r.a}));
+  return S.rec.filter(r => !r.cancel && Finance.nextPaymentDate(r, date) === date &&
+    !Debt.isPaid(S, r, date.slice(0,7))).map(r => ({date, n: r.n, a: r.a}));
 }
 
 // group the daily forecast into weeks

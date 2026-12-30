@@ -471,4 +471,50 @@ body:has(dialog[open]) { overflow: hidden }
   .progress { width: 28% }
   .controls .go { padding-inline: 12px }
 }
+.ap-summary, .ap-layout, .ap-pair { display: grid; gap: var(--gap) }
+.ap-summary { grid-template-columns: repeat(3,minmax(0,1fr)); margin-bottom: var(--gap) }
+.ap-summary > div + div { border-left: 1px solid var(--line); padding-left: var(--pad) }
+.ap-summary strong { display: block; font-size: clamp(21px,2.1vw,34px); letter-spacing: -.04em; overflow-wrap: anywhere }
+.ap-summary > div:first-child strong, .ap-row .ap-soon { color: var(--purple) }
+.ap-summary span { font-size: 13px; font-weight: 560 }
+.ap-summary small, .ap-row small, .ap-empty, .ap-hint, #payment-form small { color: #626980 }
+.ap-layout { grid-template-columns: minmax(0,1.8fr) minmax(305px,1fr); align-items: start }
+.ap-settings { min-width: 0 }
+.ap-hint { font-size: 13px; margin: 8px 0 16px }
+.ap-empty { display: grid; justify-items: center; text-align: center; padding: 44px 0; gap: 8px }
+.ap-empty h3 { margin: 8px 0 0; color: var(--ink) }
+.ap-empty button { margin-top: 12px }
+.ap-empty .tile-icon { width: 52px; height: 52px; border-radius: 16px }
+.ap-row { display: grid; grid-template-columns: auto 1fr auto auto; gap: 12px; align-items: center;
+  border-top: 1px solid var(--line); padding: 16px 0; overflow-wrap: anywhere }
+.ap-row:last-child { padding-bottom: 0 }
+.ap-row .Bill { background: #e0f7ef; color: #087557 }
+.ap-row .EMI { background: #fff1e4; color: #bb5b1f }
+.ap-row small { display: block; margin-top: 3px; font-size: 12px }
+.ap-cost { text-align: right }
+.ap-row button { padding: 9px; color: #555e75 }
+.ap-pair { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px }
+.ap-pair > * { min-width: 0 }
+#ap-preview:not([hidden]) { display: grid; gap: 6px; padding: 14px; border-radius: 12px;
+  background: #f4f1ff; color: #493593; font-size: 13px }
+#ap-preview span { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 4px }
+#ap-preview small { border-top: 1px solid #ded8f7; padding-top: 8px; margin-top: 3px; font-size: 12px }
+#payment-form .ap-check { display: flex; align-items: center }
+#payment-form input[type=checkbox] { width: 16px; height: 16px; accent-color: var(--purple) }
+@media (max-width: 1050px) {
+  .ap-layout { grid-template-columns: minmax(0,1fr) }
+}
+@media (max-width: 600px) {
+  .ap-summary { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  .ap-summary > div:first-child { grid-column: 1/-1; border-bottom: 1px solid var(--line); padding-bottom: 12px }
+  .ap-summary > div:nth-child(2) { border: 0; padding: 0 }
+  .ap-summary > div:first-child strong { font-size: 28px }
+  .ap-row { gap: 8px; font-size: 13px }
+  .ap-row small { font-size: 11px }
+  .ap-pair { grid-template-columns: minmax(0,1fr) }
+}
+@media (max-width: 420px) {
+  .ap-row { grid-template-columns: 1fr auto auto }
+  .ap-row .tile-icon { display: none }
+}
 @media(prefers-reduced-motion:reduce) { * { transition: none !important } }

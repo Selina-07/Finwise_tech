@@ -8,6 +8,47 @@ const Finance = (() => {
       && Number.isFinite(Date.parse(value)) && new Date(value).toISOString().slice(0, 10) === value;
   }
 
+  // ISO date-only strings represent calendar days. UTC arithmetic avoids DST shifts.
+  const dayMs = 86400000;
+  const addDays = (date, days) => new Date(Date.parse(date) + days * dayMs).toISOString().slice(0,10);
+  const daysBetween = (from, to) => (Date.parse(to) - Date.parse(from)) / dayMs;
+
+  function validSchedule(r) {
+    if (r.intervalDays !== undefined || r.startDate !== undefined) {
+      return r.type === 'Subscription' && r.intervalDays === 30 && validDate(r.startDate)
+        && r.day === undefined && r.every === undefined && r.mon === undefined
+        && r.startDate >= '0001-01-01' && r.startDate <= '9999-12-01';
+    }
+    return Number.isInteger(r.day) && r.day >= 1 && r.day <= 31 &&
+      (r.every === 1 || (r.every === 12 && Number.isInteger(r.mon) && r.mon >= 1 && r.mon <= 12));
+  }
+
+  // First renewal on or after "from". The start date is the initial purchase.
+  function nextPaymentDate(r, from) {
+    if (r.intervalDays) {
+      const cycles = Math.max(1, Math.ceil(daysBetween(r.startDate, from) / r.intervalDays));
+      return addDays(r.startDate, cycles * r.intervalDays);
+    }
+    const d = new Date(from);
+    const month = r.every === 12 ? r.mon - 1 : d.getUTCMonth();
+    function inMonth(m) {
+      const date = new Date(d);
+      date.setUTCMonth(m + 1, 0);
+      date.setUTCDate(Math.min(r.day, date.getUTCDate()));
+      return date.toISOString().slice(0,10);
+    }
+    const due = inMonth(month);
+    return due >= from ? due : inMonth(month + r.every);
+  }
+
+  function annualCost(r, today) {
+    if (!r.intervalDays) return r.a * 12 / r.every;
+    const end = new Date(today);
+    end.setUTCFullYear(end.getUTCFullYear() + 1);
+    const days = daysBetween(nextPaymentDate(r, today), end.toISOString().slice(0,10));
+    return r.a * Math.max(0, Math.ceil(days / r.intervalDays));
+  }
+
   // Keep original statement balances, optional fields and scenario data intact.
   function validState(s) {
     const numeric = Number.isFinite;
@@ -15,8 +56,8 @@ const Finance = (() => {
       list.every(item => item && typeof item.n === 'string' && check(item));
     return s && numeric(s.bal)
       && records(s.tx, t => validDate(t.d) && numeric(t.a) && typeof t.c === 'string')
-      && records(s.rec, r => numeric(r.a) && numeric(r.day) && [1, 12].includes(r.every)
-        && numeric(r.mon) && ['Subscription', 'EMI', 'Bill'].includes(r.type) && typeof r.used === 'boolean')
+      && records(s.rec, r => numeric(r.a) && validSchedule(r)
+        && ['Subscription', 'EMI', 'Bill'].includes(r.type) && typeof r.used === 'boolean')
       && records(s.loans, l => [l.p, l.e, l.r].every(numeric)
         && (l.day === undefined || (Number.isInteger(l.day) && l.day >= 1 && l.day <= 31))
         && (l.closed === undefined || typeof l.closed === 'boolean')
@@ -100,7 +141,7 @@ const Finance = (() => {
     return {score: state.tx.length ? Math.round(sum(parts.map(p => p[1]))) : 0, parts};
   }
 
-  return {empty, validDate, validState, summarize, health};
+  return {empty, validDate, validState, validSchedule, addDays, nextPaymentDate, annualCost, summarize, health};
 })();
 
 if (typeof module !== 'undefined') module.exports = Finance;

@@ -57,7 +57,10 @@
 
 ### 7. Recurring Payments and Autopay Management
 - Tracks recurring expenses such as subscriptions, bills, and EMIs.
-- Identifies recurring payments from transaction history.
+- Use **Autopay → Add payment** to enter payments manually. Statement imports leave payments and loans unchanged. Loans entered in Debts still sync their EMIs.
+- New subscriptions default to **Every 30 days**. Enter the original purchase date to preview the next renewal and reminder. A 1 December start renews on 31 December and 30 January, with reminders on 30 December and 29 January.
+- Existing monthly and yearly schedules keep their calendar dates. To convert a subscription, edit it and select **Every 30 days**.
+- To receive email reminders, verify your address under **Subscription emails** and keep the server running. It checks for renewals the following day starting at 9 AM in the time zone saved during verification.
 - Monitors upcoming payment and renewal dates.
 - Provides reminders for upcoming financial commitments.
 - Highlights unused subscriptions and potential savings from cancelling them.

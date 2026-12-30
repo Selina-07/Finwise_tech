@@ -15,7 +15,7 @@ async function app({storage = new Map(), api} = {}) {
   class Chart { destroy() {} }
   const elements = {};
   const element = id => elements[id] ??= {
-    innerHTML:'', value:'', close() {}, showModal() {},
+    innerHTML:'', value:'', checked:false, close() {}, showModal() {},
     querySelectorAll() { return []; }, setAttribute() {}, removeAttribute() {}, focus() {},
     insertAdjacentHTML(position, text) { this.innerHTML += text; }
   };
@@ -47,6 +47,99 @@ test('a new tracker starts empty and keeps real entries after a reload', async (
   const reloaded = await app({storage});
   assert.equal(reloaded.run('S.tx.length'), 1);
   assert.equal(reloaded.run('S.bal'), -38.75);
+});
+
+test('statement imports cannot create or change manual payments or loans', async () => {
+  const {run, element, storage} = await app();
+  run("navigate('Autopay'); paymentEditor()");
+  assert.doesNotMatch(element('main').innerHTML, /Import statement|Detect from transactions/);
+  for (const [id,value] of Object.entries({rn:'Hotstar',ra:'499',rt:'Subscription',re:'30',rs:'2026-12-01'})) {
+    element(id).value = value;
+  }
+  element('payment-form').onsubmit({preventDefault() {}});
+  const before = run('JSON.stringify(S.rec)');
+  assert.equal(run('S.rec.length'), 1);
+  run(`readRows(['01','02'].flatMap(m => [['Hotstar','Subscriptions'],['Power','Bills'],['Car EMI','EMI']]
+    .map(([Description,Category]) => ({Date:'2026-'+m+'-01',Description,Category,Amount:-800}))))`);
+  assert.equal(run('S.tx.length'), 6);
+  assert.equal(run('S.loans.length'), 0);
+  assert.equal(run('JSON.stringify(S.rec)'), before);
+  const reload = await app({storage});
+  assert.equal(reload.run('JSON.stringify(S.rec)'), before);
+});
+
+test('start date drives the preview, upcoming payments and all 90 forecast days', async () => {
+  const {run,element,storage} = await app();
+  run(`const RealDate = Date;
+    Date = class extends RealDate {
+      constructor(...args) { super(...(args.length ? args : [2026,11,30,12])); }
+    };
+    navigate('Autopay'); paymentEditor()`);
+  assert.match(element('dialog').innerHTML, /value="30" selected>Every 30 days/);
+  for (const [id,value] of Object.entries({rn:'Video',ra:'499',rt:'Subscription',re:'30',rs:'2026-12-01'})) {
+    element(id).value = value;
+  }
+  element('re').onchange();
+  assert.equal(element('rd').disabled, true);
+  assert.equal(element('rs').disabled, false);
+  assert.match(element('ap-preview').innerHTML, /31 Dec 2026.*30 Dec 2026/s);
+  const submit = () => element('payment-form').onsubmit({preventDefault() {}});
+  element('rs').value = '2026-02-30';
+  submit();
+  assert.equal(run('S.rec.length'), 0);
+  element('rs').value = '2026-12-01';
+  run(`const notices = [];
+    window.Notification = globalThis.Notification = class {
+      static permission = 'granted';
+      constructor(text) { notices.push(text); }
+    }`);
+  submit();
+  assert.equal(run('notify(); notices.length'), 1);
+  assert.match(run('notices[0]'), /Video.*tomorrow/);
+  assert.match(element('main').innerHTML, /Every 30 days/);
+  assert.match(run('upcomingPayments()'), /Video.*Tomorrow/s);
+  assert.match(run('reminders()'), /Video.*tomorrow/);
+  assert.equal(run('paymentsOn("2027-01-01").length'), 0);
+  assert.equal(run('weeksOf(forecast().points).flatMap(w => w.due.map(x => x.date)).join()'),
+    '2026-12-31,2027-01-30,2027-03-01');
+  assert.equal(run('forecast().points.at(-1).bal'), -1497);
+  const reload = await app({storage});
+  reload.run("navigate('Autopay'); paymentEditor(0)");
+  assert.match(reload.element('dialog').innerHTML, /value="2026-12-01"/);
+  for (const [id,value] of Object.entries({rn:'Video',ra:'499',rt:'Bill',re:'30',rd:'12'})) {
+    reload.element(id).value = value;
+  }
+  reload.element('rt').onchange();
+  assert.equal(reload.element('rs').disabled, true);
+  assert.equal(reload.element('re').value, '1');
+  reload.element('payment-form').onsubmit({preventDefault() {}});
+  assert.equal(reload.run('S.rec[0].startDate'), undefined);
+  assert.equal(reload.run('S.rec[0].day'), 12);
+  assert.equal(reload.run('Finance.validState(S)'), true);
+});
+
+test('Autopay validates due days, edits yearly renewals and deletes saved payments', async () => {
+  const {run,element,storage} = await app();
+  run("navigate('Autopay'); paymentEditor()");
+  const submit = () => element('payment-form').onsubmit({preventDefault() {}});
+  for (const [id,value] of Object.entries({rn:'Cloud',ra:'1200',rt:'Subscription',re:'12',rd:'32',rm:'4'})) {
+    element(id).value = value;
+  }
+  submit();
+  assert.equal(run('S.rec.length'), 0);
+  element('rd').value = '31';
+  submit();
+  assert.equal(run('nextDue(S.rec[0]).getDate()'), 30);
+  run('paymentEditor(0)');
+  element('ra').value = '1500';
+  element('ap-used').checked = true;
+  submit();
+  const reload = await app({storage});
+  assert.equal(reload.run('S.rec[0].a'), 1500);
+  assert.equal(reload.run('S.rec[0].mon'), 4);
+  reload.run("navigate('Autopay'); paymentEditor(0)");
+  reload.element('ap-delete').onclick();
+  assert.equal(reload.run('S.rec.length'), 0);
 });
 
 test('Autopay uses the signed-in email and enables reminders only after verification', async () => {
@@ -128,6 +221,7 @@ test('verified Autopay settings survive restart and send with the browser closed
   const api = (path, init) => fetch(root + path, {...init, headers:{...init?.headers, cookie}});
   const {run, element} = await app({api});
   await run(`S.rec.push({n:'Test subscription', a:125, day:1, every:1, mon:1, type:'Subscription', used:true});
+    S.rec.push({n:'30-day plan', a:499, startDate:'2026-12-02', intervalDays:30, type:'Subscription', used:true});
     save(); pending`);
   // Fix the browser zone so this test runs identically on machines outside India.
   run("Intl.DateTimeFormat = () => ({resolvedOptions: () => ({timeZone:'Asia/Kolkata'})})");
@@ -145,6 +239,7 @@ test('verified Autopay settings survive restart and send with the browser closed
   assert.equal(messages.length, 2);
   assert.equal(messages[1].to, 'demo@example.com');
   assert.match(messages[1].text, /Test subscription/);
+  assert.match(messages[1].text, /30-day plan/);
   assert.match(messages[1].text, /2027-01-01/);
   await close();
   await start();
