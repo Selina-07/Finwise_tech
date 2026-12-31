@@ -221,7 +221,7 @@ function startServer(filename, { publicUrl, mailer, now } = {}) {
       if (url.pathname === "/api/assistant") {
         if (!user) return error(401, "Please sign in");
         if (req.method !== "POST") return error(405, "Use POST");
-        const body = await readBody(30000);
+        const body = await readBody(100000);
         if (!body) return;
         const question = String(body.data?.question || "").slice(0, 500);
         if (!question) return error(400, "Ask a question");

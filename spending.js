@@ -2,7 +2,7 @@
 function blindSpots() {
   const out = [];
   const months = monthly();
-  const keys = Object.keys(months).sort();
+  const keys = Object.keys(months).filter(k => k <= ymd(new Date()).slice(0, 7)).sort();
   const cur = keys.pop();
   const recent = keys.slice(-3); // compare with up to three earlier months
   if (cur && recent.length) {
@@ -40,4 +40,35 @@ function blindSpots() {
     out.push(`You marked ${r.n} as unused. Cancelling saves ${money(Finance.annualCost(r, ymd(new Date())))} over the next year`);
   }
   return out.map(esc);
+}
+
+// ---------- monthly budgets ----------
+function budgetCard() {
+  const month = ymd(new Date()).slice(0, 7);
+  const spent = monthly()[month]?.cats || {};
+  const budgets = S.budgets || {};
+  const names = [...new Set([...Object.keys(RULES).filter(c => c !== 'Income'), 'Other', ...Object.keys(spent), ...Object.keys(budgets)])];
+  const rows = names.map((c, i) => {
+    const limit = budgets[c] || 0;
+    const used = spent[c] || 0;
+    const percent = limit ? Math.round(100 * used / limit) : 0;
+    let status = '—';
+    if (limit) status = percent >= 100 ? `<span class="r">Over budget (${percent}%)</span>`
+      : percent >= 80 ? `<span class="y">Almost used (${percent}%)</span>`
+      : `<span class="g">OK (${percent}%)</span>`;
+    const input = `<input type="number" min="0" style="width:110px" aria-label="Budget for ${esc(c)}" data-category="${esc(c)}" value="${limit || ''}" onchange="setBudget(this)">`;
+    return [esc(c), money(used), input, status];
+  });
+  return card('Monthly budgets (' + formatMonth(month) + ')',
+    '<p>Set a limit for a category. You get a warning at 80%.</p>' + table(['Category', 'Spent this month', 'Budget', 'Status'], rows));
+}
+
+function setBudget(input) {
+  const amount = Number(input.value);
+  if (amount < 0) return alert('Enter a positive amount.');
+  S.budgets = {...S.budgets};
+  if (amount) S.budgets[input.dataset.category] = amount;
+  else delete S.budgets[input.dataset.category];
+  save();
+  render();
 }

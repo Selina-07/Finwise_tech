@@ -537,3 +537,10 @@ body:has(dialog[open]) { overflow: hidden }
 
 .spinner { display:inline-block; width:14px; height:14px; border:2px solid #7455ed55; border-top-color:#7455ed; border-radius:50%; vertical-align:middle; animation:spin .8s linear infinite }
 @keyframes spin { to { transform:rotate(360deg) } }
+
+@media (max-width: 600px) {
+  #list table, #list tbody, #list tr, #list td { display:block; width:100%; box-sizing:border-box }
+  #list tr:first-child { display:none }
+  #list tr { padding:10px 0; border-bottom:1px solid #8884 }
+  #list td { border:0; padding:3px 0 }
+}
