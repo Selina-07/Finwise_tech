@@ -307,7 +307,7 @@ const PAGES = {
   Dashboard(){ renderDashboard(); },
   Transactions(){
     $('main').innerHTML += card('Add a transaction', field('td','Date','date') + field('tn','Description','text') + field('ta','Amount (minus for expense)') + '<button class="go" onclick="addTx()">Add transaction</button>')
-      + card('All transactions', '<input id="tx-search" placeholder="Search" oninput="rows(this.value)"><button onclick="exportCSV()">Export CSV</button><div id="list"></div>');
+      + card('All transactions', '<input id="tx-search" placeholder="Search" oninput="rows(this.value)"><button onclick="exportCSV()">Export CSV</button><div>' + filterBoxes() + '</div><div id="list"></div>');
     rows('');
   },
   Spending(){
@@ -395,15 +395,41 @@ function changeTransactionCategory(i, select) {
   rows($('tx-search').value);
 }
 let txPage = 0;
+// category, money in or out, and date range
+function filterBoxes(){
+  const cats = [...new Set(S.tx.map(t => Lending.kind(t) || t.c))].sort();
+  const again = `onchange="rows($('tx-search').value)"`;
+  return `<select id="f-cat" aria-label="Category" ${again}><option value="">All categories</option>${cats.map(c => `<option>${esc(c)}</option>`).join('')}</select>`
+    + `<select id="f-type" aria-label="Money in or out" ${again}><option value="">Money in and out</option><option value="in">Money in (credit)</option><option value="out">Money out (debit)</option></select>`
+    + `<label> From <input id="f-from" type="date" ${again}></label>`
+    + `<label> To <input id="f-to" type="date" ${again}></label>`
+    + `<button onclick="clearFilters()">Clear filters</button>`;
+}
+function clearFilters(){
+  for (const id of ['tx-search','f-cat','f-type','f-from','f-to']) $(id).value = '';
+  rows('');
+}
+function passesFilters(t){
+  const value = id => $(id)?.value || '';
+  if (value('f-cat') && (Lending.kind(t) || t.c) !== value('f-cat')) return false;
+  if (value('f-type') === 'in' && t.a < 0) return false;
+  if (value('f-type') === 'out' && t.a > 0) return false;
+  if (value('f-from') && t.d < value('f-from')) return false;
+  if (value('f-to') && t.d > value('f-to')) return false;
+  return true;
+}
 function rows(q, pageNo = 0){
   const list = S.tx.map((t,i) => [t,i]).filter(([t]) =>
-    [t.n,Lending.kind(t) || t.c,t.d,...Lending.details(t),t.transfer?.person].join(' ').toLowerCase().includes(q.toLowerCase())
+    [t.n,Lending.kind(t) || t.c,t.d,...Lending.details(t),t.transfer?.person].join(' ').toLowerCase().includes(q.toLowerCase()) && passesFilters(t)
   ).sort((a,b) => b[0].d.localeCompare(a[0].d));
   const size = 50; // rows on one page
   const pages = Math.max(1, Math.ceil(list.length / size));
   txPage = Math.min(Math.max(0, pageNo), pages - 1);
   const turn = (step, label, off) => `<button ${off ? 'disabled' : ''} onclick="rows($('tx-search').value, ${txPage + step})">${label}</button>`;
-  $('list').innerHTML = table(['Date','Description','Category','Amount',''], list.slice(txPage * size, (txPage + 1) * size).map(([t,i]) => {
+  const moneyIn = sum(list.filter(([t]) => t.a > 0).map(([t]) => t.a));
+  const moneyOut = sum(list.filter(([t]) => t.a < 0).map(([t]) => -t.a));
+  const totals = `<p>${list.length} transaction(s). Money in <span class="g">${money(moneyIn)}</span>, money out <span class="r">${money(moneyOut)}</span></p>`;
+  $('list').innerHTML = totals + table(['Date','Description','Category','Amount',''], list.slice(txPage * size, (txPage + 1) * size).map(([t,i]) => {
     const notes = Lending.details(t).map(esc).join(' · ');
     return [niceDay(t.d), esc(t.n) + (notes ? `<small class="tx-notes">${notes}</small>` : ''),
       transactionCategory(t,i), `<span class="${t.a>0?'g':'r'}">${money(t.a)}</span>`, `<button onclick="editTx(${i})">Edit</button><button onclick="deleteTx(${i})">Delete</button>`];
