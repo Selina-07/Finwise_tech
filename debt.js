@@ -83,6 +83,19 @@ const Debt = (() => {
     return {amount, interest, principal, recorded};
   }
 
+  // Reverses pay() when its transaction is deleted.
+  function unpay(state, tx) {
+    for (const loan of state.loans) {
+      const i = (loan.history || []).findIndex(h => h.d === tx.d && h.amount === -tx.a && key(loan.n) === key(tx.n));
+      if (i < 0) continue;
+      const [h] = loan.history.splice(i, 1);
+      loan.p = round(loan.p + h.principal);
+      loan.closed = false;
+      syncAutopay(state, loan);
+      return;
+    }
+  }
+
   // Month-by-month repayment. Money freed by a closed loan rolls on to the next one.
   function repay(loans, extra, order) {
     const list = loans.map(l => ({...l})).sort(order);
@@ -145,7 +158,7 @@ const Debt = (() => {
       emiToIncome: inc ? (report.emi + emi) / inc : null};
   }
 
-  return {key, linked, paidIn, isPaid, emiOf, add, update, remove, pay, repay, strategies, analyze, impact};
+  return {key, linked, paidIn, isPaid, emiOf, add, update, remove, pay, unpay, repay, strategies, analyze, impact};
 })();
 
 if (typeof module !== 'undefined') module.exports = Debt;

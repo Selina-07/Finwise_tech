@@ -140,7 +140,7 @@ const Finance = (() => {
     ];
 
     return {
-    score: state.tx.length ? Math.round(sum(parts.map(p => p[1]))) : 0,
+    score: state.tx.length ? sum(parts.map(p => Math.round(p[1]))) : 0,
     parts
 };
 

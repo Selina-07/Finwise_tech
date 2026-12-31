@@ -18,6 +18,7 @@ const files = new Map([
   ["/dashboard.js", "dashboard.js"],
   ["/dashboard.css", "dashboard.css"],
   ["/storage.js", "storage.js"],
+  ["/spending.js", "spending.js"],
   ["/debt.js", "debt.js"],
   ["/debts-page.js", "debts-page.js"],
   ["/health-page.js", "health-page.js"],
