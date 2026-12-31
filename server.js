@@ -15,6 +15,8 @@ const files = new Map([
   ["/", "finwise.html"],
   ["/finwise.html", "finwise.html"],
   ["/finance.js", "finance.js"],
+  ["/lending.js", "lending.js"],
+  ["/lending-page.js", "lending-page.js"],
   ["/dashboard.js", "dashboard.js"],
   ["/dashboard.css", "dashboard.css"],
   ["/storage.js", "storage.js"],

@@ -7,6 +7,7 @@
 <link rel="icon" type="image/png" href="/assets/favicon.png">
 <!-- finwise-api -->
 <link rel="stylesheet" href="dashboard.css">
+<script src="lending.js"></script>
 <script src="finance.js"></script>
 <script src="debt.js"></script>
 <script src="goals.js"></script>
@@ -66,53 +67,124 @@ function toDate(v){
 const clean = v => Number(String(v).replace(/[^0-9.\-]/g,'')) || 0;
 
 function readRows(rows){
-  const keys = Object.keys(rows[0] || {});
+  const keys = [...new Set(rows.flatMap(r => Object.keys(r)))];
   const find = re => keys.find(k => re.test(k.trim()));
   const date = find(/date/i);
-  const desc = find(/desc|narration|merchant|particular|detail|remark|name|payee/i);
+  const desc = find(/desc/i) || find(/merchant|particular|detail|payee|name|counterparty|narration|payer|beneficiary|^person$/i);
+  const textColumns = keys.filter(k => /note|narration|remark|description/i.test(k));
+  const party = find(/counterparty|payee|payer|beneficiary|^person$|^name$/i);
+  const ref = find(/\butr\b|^(?:upi |bank )?(?:transaction|txn|reference|ref)[ _-]*(?:id|number|no\.?)$|^reference$/i);
+  const type = find(/type|dr.?\/?.?cr|debit.?\/.?credit|credit.?\/.?debit/i);
   const amt = find(/amount|amt/i);
-  const dr = find(/debit|withdraw/i);
-  const cr = find(/credit|deposit/i);
-  const type = find(/type|dr.?\/?.?cr/i);
+  const dr = keys.find(k => k !== type && /debit|withdraw|^dr$/i.test(k));
+  const cr = keys.find(k => k !== type && /credit|deposit|^cr$/i.test(k));
   const cat = find(/category/i);
   const bal = find(/balance/i);
-  if (!date || !desc || !(amt || dr || cr)) {
+  if (!date || !(desc || textColumns.length) || !(amt || dr || cr)) {
     alert('Need columns for date, description and amount (or debit/credit). Found: ' + keys.join(', '));
     return;
   }
   const signed = amt && rows.some(r => clean(r[amt]) < 0);
-  let added = [];
-  rows.forEach(r => {
+  const incoming = [];
+  for (const r of rows) {
     const d = toDate(r[date]);
-    const n = String(r[desc]).trim();
-    let a = 0;
-    if (dr || cr) {
-      a = Math.abs(clean(r[cr])) - Math.abs(clean(r[dr]));
-    } else {
-      a = clean(r[amt]);
-      const t = type ? String(r[type]) : '';
-      if (/^(dr|debit|expense)/i.test(t)) a = -Math.abs(a);
-      else if (/^(cr|credit|income)/i.test(t)) a = Math.abs(a);
-      else if (!signed && category(n) !== 'Income') a = -Math.abs(a);
+    const n = String(r[desc] || textColumns.map(k => r[k]).find(Boolean) || '').trim();
+    if (!Finance.validDate(d) || !n) continue;
+    const t = {d, n, c: String(r[cat] || category(n)), b: r[bal] ?? ''};
+    for (const k of textColumns) {
+      const key = k.match(/notes?|narration|remarks?|description/i)[0].toLowerCase();
+      if (r[k] && (k !== desc || key !== 'description')) t[key] = [t[key], String(r[k])].filter(Boolean).join('\n');
     }
-    if (Finance.validDate(d) && n && Number.isFinite(a) && a) {
-      added.push({d, n, a, c: String((cat && r[cat]) || category(n)), b: bal ? r[bal] : ''});
-    }
-  });
-  if (!added.length) return alert('No transactions found. Check your dates and amounts.');
-  const latest = added.filter(t => t.b !== '').sort((x,y) => x.d.localeCompare(y.d)).pop();
-  const newest = S.tx.map(t => t.d).sort().pop() || '';
-  if (latest && latest.d >= newest) S.bal = clean(latest.b);
-  // skip rows already imported earlier
-  const old = new Set(S.tx.map(t => t.d + t.n + t.a));
-  const total = added.length;
-  added = added.filter(t => !old.has(t.d + t.n + t.a));
-  S.tx = S.tx.concat(added);
+    if (r[party]) t.counterparty = String(r[party]).trim();
+    if (r[ref]) t.ref = String(r[ref]).trim();
+    let a = clean(r[amt]);
+    const direction = String(r[type] || '').trim();
+    if (dr || cr) a = Math.abs(clean(r[cr])) - Math.abs(clean(r[dr]));
+    else if (/^(dr|debit|expense)/i.test(direction)) a = -Math.abs(a);
+    else if (/^(cr|credit|income)/i.test(direction)) a = Math.abs(a);
+    else if (!signed && !Lending.kind(t) && category(n) !== 'Income') a = -Math.abs(a);
+    if (Number.isFinite(a) && a) incoming.push({...t, a});
+  }
+  if (!incoming.length) return alert('No transactions found. Check your dates and amounts.');
+  const total = incoming.length;
+  const added = mergeStatement(incoming);
   month = '';
   save();
   $('dialog').close();
   render();
   alert(`Added ${added.length} new transactions (${total - added.length} already saved). Autopay and Debts are unchanged.`);
+}
+
+// Re-importing older statements can restore missing notes without replaying money.
+function mergeStatement(incoming) {
+  const byRef = new Map(), byRow = new Map(), manual = new Map();
+  const rowKey = t => JSON.stringify([t.d, t.a, Lending.normalize(t.n)]);
+  const paymentKey = t => JSON.stringify([t.d, t.a, Lending.kind(t), Lending.normalize(Lending.person(t))]);
+  function index(t) {
+    if (t.ref) byRef.set(t.ref, t);
+    const key = rowKey(t);
+    if (!byRow.has(key)) byRow.set(key, []);
+    byRow.get(key).push(t);
+    if (t.manualTransfer) manual.set(paymentKey(t), t);
+  }
+  const hasBalance = t => t.b != null && String(t.b).trim() !== '';
+  let checkpoint = '';
+  for (const t of S.tx) {
+    index(t);
+    if (hasBalance(t) && t.d > checkpoint) checkpoint = t.d;
+  }
+  const added = [], cashRows = [];
+  for (const t of incoming) {
+    const same = byRow.get(rowKey(t)) || [];
+    const old = byRef.get(t.ref) || same.find(x => {
+      if (x.ref && t.ref) return false;
+      if (x.counterparty && t.counterparty && Lending.normalize(x.counterparty) !== Lending.normalize(t.counterparty)) return false;
+      if (hasBalance(x) && hasBalance(t) && clean(x.b) !== clean(t.b)) return false;
+      const a = Lending.details(x, false).join(' '), b = Lending.details(t, false).join(' ');
+      return !a || !b || Lending.normalize(a) === Lending.normalize(b);
+    }) || (Lending.kind(t) && manual.get(paymentKey(t)));
+    if (old) {
+      // A previously entered payment can supply the closing balance without
+      // becoming a second movement, including on a multi-payment day.
+      if (!hasBalance(old) && hasBalance(t)) {
+        old.b = t.b;
+        cashRows.push(t);
+      }
+      if (old.manualTransfer) {
+        manual.delete(paymentKey(old));
+        const previous = byRow.get(rowKey(old));
+        previous.splice(previous.indexOf(old), 1);
+        delete old.manualTransfer;
+        // The original person is already retained in the manual override.
+        if (old.note && old.note !== t.note) {
+          old.manualNote = old.note;
+          delete old.note;
+        }
+        Object.assign(old, t);
+        index(old);
+      }
+      for (const [k,v] of Object.entries(t)) {
+        if (k !== 'b' && !old[k]) old[k] = v;
+      }
+      if (old.ref) byRef.set(old.ref, old);
+      continue;
+    }
+    added.push(t);
+    cashRows.push(t);
+    index(t);
+  }
+  // A closing statement balance already includes all earlier entries. For a
+  // statement without balances, only new movements affect the current cash.
+  const ordered = cashRows.sort((a,b) => a.d.localeCompare(b.d));
+  const anchor = ordered.findLastIndex(t => hasBalance(t) && t.d >= checkpoint);
+  if (anchor >= 0) {
+    const last = ordered[anchor];
+    S.bal = clean(last.b) + sum(S.tx.filter(t => t.d > last.d).map(t => t.a));
+  }
+  const movements = ordered.slice(anchor + 1).filter(t => t.d >= checkpoint);
+  if (anchor >= 0 || movements.length) S.bal = Math.round((S.bal + sum(movements.map(t => t.a))) * 100) / 100;
+  S.tx = S.tx.concat(added);
+  return added;
 }
 
 // Only request the existing external libraries for features that need them.
@@ -150,7 +222,7 @@ const monthOf = t => t.d.slice(0,7);
 // recurring = same name, expense, seen in 2+ months, similar amount
 function detect(){
   const g = Object.create(null);
-  S.tx.filter(t => t.a < 0).forEach(t => {
+  S.tx.filter(t => t.a < 0 && !Lending.kind(t)).forEach(t => {
     const k = t.n.toLowerCase().replace(/[0-9]/g,'').trim();
     (g[k] = g[k] || []).push(t);
   });
@@ -180,7 +252,7 @@ function forecast(extra = {}){
   const today = ymd(new Date());
   const fixed = sum(S.rec.filter(r => !r.cancel).map(r => Finance.annualCost(r, today) / 12));
   const daily = Math.max(0, av.exp - fixed) / 30;
-  const pays = S.tx.filter(t => t.a > 0 && /salary|stipend/i.test(t.n)).sort((a,b) => a.d.localeCompare(b.d));
+  const pays = S.tx.filter(t => t.a > 0 && !Lending.kind(t) && /salary|stipend/i.test(t.n)).sort((a,b) => a.d.localeCompare(b.d));
   const payday = pays.length ? Number(pays[pays.length-1].d.slice(8)) : 1;
   let bal = S.bal - (extra.once || 0);
   let low = bal;
@@ -213,7 +285,7 @@ function blindSpots(){
     });
   }
   const seen = Object.create(null);
-  S.tx.filter(t => t.a < 0).forEach(t => {
+  S.tx.filter(t => t.a < 0 && !Lending.kind(t)).forEach(t => {
     const k = t.d + t.n + t.a;
     if (seen[k]) out.push(`Possible duplicate charge: ${t.n} ${money(-t.a)} on ${t.d}`);
     seen[k] = 1;
@@ -255,14 +327,14 @@ const PAGES = {
   Dashboard(){ renderDashboard(); },
   Transactions(){
     $('main').innerHTML += card('Add a transaction', field('td','Date','date') + field('tn','Description','text') + field('ta','Amount (minus for expense)') + '<button class="go" onclick="addTx()">Add transaction</button>')
-      + card('All transactions', '<input placeholder="Search" oninput="rows(this.value)"><button onclick="exportCSV()">Export CSV</button><div id="list"></div>');
+      + card('All transactions', '<input id="tx-search" placeholder="Search" oninput="rows(this.value)"><button onclick="exportCSV()">Export CSV</button><div id="list"></div>');
     rows('');
   },
   Spending(){
     const m = monthly();
     const years = {};
     Object.keys(m).forEach(k => years[k.slice(0,4)] = (years[k.slice(0,4)] || 0) + m[k].exp);
-    const cats = [...new Set(S.tx.filter(t => t.a < 0).map(t => t.c))];
+    const cats = [...new Set(S.tx.filter(t => t.a < 0 && !Lending.kind(t)).map(t => t.c))];
     const keys = Object.keys(m).sort().slice(-6);
     $('main').innerHTML += card('Financial blind spots',bullets(blindSpots()))
       + card('Month by month',table(['Category',...keys], cats.map(c => [esc(c), ...keys.map(k => money(m[k].cats[c] || 0))])))
@@ -312,9 +384,46 @@ function reminders(){
     <button onclick="handleReminder(${x.i},false)">Let it happen</button><button onclick="handleReminder(${x.i},true)">I will cancel it</button></div>`).join('');
 }
 const del = (list,i) => `<button onclick="S.${list}.splice(${i},1);save();render()">Delete</button>`;
+function transactionCategory(t, i) {
+  const kind = Lending.kind(t);
+  const labels = [...new Set([t.c, ...Object.keys(RULES), 'Other'])];
+  return `<select aria-label="Category for ${esc(t.n)}" onchange="changeTransactionCategory(${i},this)">
+    <optgroup label="Categories">
+      ${labels.map(c => `<option value="regular:${esc(c)}" ${!kind && c === t.c ? 'selected' : ''}>${esc(c)}</option>`).join('')}
+    </optgroup>
+    <optgroup label="Borrowed &amp; Lent">
+      ${kind === 'Review' ? '<option value="Review" selected disabled>Needs review</option>' : ''}
+      ${transferTypes(t).map(k => `<option value="${k}" ${kind === k ? 'selected' : ''}>${k}</option>`).join('')}
+      ${kind ? '<option value="Edit">Edit details…</option>' : ''}
+      ${t.transfer ? '<option value="Automatic">Use keywords</option>' : ''}
+    </optgroup>
+  </select>`;
+}
+function changeTransactionCategory(i, select) {
+  const t = S.tx[i], choice = select.value;
+  if (choice === 'Automatic') {
+    delete t.transfer;
+  } else if (choice.startsWith('regular:')) {
+    if (Lending.kind(t)) t.transfer = {kind:'Regular'};
+    t.c = choice.slice('regular:'.length);
+  } else {
+    // Keep the saved category visible if the user cancels the editor.
+    select.value = Lending.kind(t) || 'regular:' + t.c;
+    transferEditor(i, -1, choice === 'Edit' ? undefined : choice);
+    return;
+  }
+  save();
+  rows($('tx-search').value);
+}
 function rows(q){
-  const list = S.tx.map((t,i) => [t,i]).filter(([t]) => (t.n+t.c+t.d).toLowerCase().includes(q.toLowerCase())).sort((a,b) => b[0].d.localeCompare(a[0].d)).slice(0,200);
-  $('list').innerHTML = table(['Date','Description','Category','Amount',''], list.map(([t,i]) => [t.d, esc(t.n), `<select onchange="S.tx[${i}].c=this.value;save()">${[...new Set([t.c,...Object.keys(RULES),'Other'])].map(c => `<option ${c===t.c?'selected':''}>${esc(c)}</option>`).join('')}</select>`, `<span class="${t.a>0?'g':'r'}">${money(t.a)}</span>`, del('tx',i)]));
+  const list = S.tx.map((t,i) => [t,i]).filter(([t]) =>
+    [t.n,Lending.kind(t) || t.c,t.d,...Lending.details(t),t.transfer?.person].join(' ').toLowerCase().includes(q.toLowerCase())
+  ).sort((a,b) => b[0].d.localeCompare(a[0].d)).slice(0,200);
+  $('list').innerHTML = table(['Date','Description','Category','Amount',''], list.map(([t,i]) => {
+    const notes = Lending.details(t).map(esc).join(' · ');
+    return [t.d, esc(t.n) + (notes ? `<small class="tx-notes">${notes}</small>` : ''),
+      transactionCategory(t,i), `<span class="${t.a>0?'g':'r'}">${money(t.a)}</span>`, del('tx',i)];
+  }));
 }
 function addTx(){
   const d = $('td').value;
@@ -334,7 +443,10 @@ function simulate(){
   render();
 }
 function exportCSV(){
-  const lines = ['date,description,amount,category', ...S.tx.map(t => [t.d, '"'+t.n.replace(/"/g,'""')+'"', t.a, t.c].join(','))];
+  const csv = value => '"' + String(value ?? '').replace(/"/g,'""') + '"';
+  const lines = ['date,description,amount,category,note,narration,remarks,counterparty,reference',
+    ...S.tx.map(t => [t.d,csv(t.n),t.a,csv(t.c),csv(t.note ?? t.notes),csv(t.narration),
+      csv(t.remarks ?? t.remark),csv(t.counterparty),csv(t.ref)].join(','))];
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([lines.join('\n')], {type:'text/csv'}));
   a.download = 'finwise.csv';
@@ -357,7 +469,7 @@ function ask(){
   else if (/sav|budget|goal/.test(q)) ans = `Your surplus is about ${money(av.left)}. A starting budget: needs ${money(av.inc*0.5)}, wants ${money(av.inc*0.3)}, savings ${money(av.inc*0.2)}.`;
   else if (/spen|expense|where/.test(q)) {
     const total = Object.create(null);
-    S.tx.filter(t => t.a < 0).forEach(t => total[t.c] = (total[t.c] || 0) - t.a);
+    S.tx.filter(t => t.a < 0 && !Lending.kind(t)).forEach(t => total[t.c] = (total[t.c] || 0) - t.a);
     ans = 'Your biggest categories:' + bullets(Object.entries(total).sort((a,b) => b[1]-a[1]).slice(0,3).map(([c,v]) => esc(c)+' '+money(v)));
   }
   else ans = `Income ${money(av.inc)}, expenses ${money(av.exp)}, health score ${health().score}/100.`;
@@ -394,6 +506,7 @@ function render(){
 <script src="debts-page.js"></script>
 <script src="health-page.js"></script>
 <script src="goals-page.js"></script>
+<script src="lending-page.js"></script>
 <script src="cashflow-page.js"></script>
 <script src="autopay-page.js"></script>
 <script src="assistant-page.js"></script>

@@ -26,7 +26,7 @@ function saveScore() {
 }
 
 PAGES.Health = () => {
-  if (!S.tx.length) {
+  if (!Object.keys(monthly()).length) {
     $('main').innerHTML += card('Financial health', '<p>Add or import transactions to get your score.</p>');
     return;
   }

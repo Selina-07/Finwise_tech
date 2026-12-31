@@ -262,6 +262,134 @@ test('statement import preserves balances, deduplicates, and supports monthly dr
   assert.doesNotMatch(element('dialog').innerHTML, /₹22/);
 });
 
+test('sample statement and repeats retain notes and balance while filtering dashboard, spending and assistant', async () => {
+  const {run,element,storage} = await app();
+  const [header, ...lines] = source('finwise-sample.csv').trim().split(/\r?\n/);
+  const data = lines.map(line => Object.fromEntries(line.split(',').map((v,i) => [header.split(',')[i],v])));
+  run(`const sample = ${JSON.stringify(data)};readRows(sample);readRows(sample)`);
+  assert.equal(run('S.tx.length'),10);
+  assert.equal(run('S.bal'),36000);
+  assert.equal(run('monthly()[month].inc'),50000);
+  assert.equal(run('monthly()[month].exp'),20000);
+  assert.equal(run('summary().lending.receive'),3000);
+  assert.equal(run('summary().lending.pay'),9000);
+  assert.equal(run('S.tx[7].note'),'Repay');
+  assert.doesNotMatch(run('recentTransactions()'), /Rahul|Priya/);
+  assert.equal(run("moneyFacts('spending').spendingByCategoryAllTime.Lend"),undefined);
+  run("navigate('Spending')");
+  assert.doesNotMatch(element('main').innerHTML, /<td>Lend|<td>Repay/);
+  const reload = await app({storage});
+  reload.run("navigate('Borrowed & Lent')");
+  assert.match(reload.element('main').innerHTML, /Rahul/);
+  assert.match(reload.element('main').innerHTML, /Priya/);
+  assert.equal(reload.run('summary().lending.net'),-6000);
+});
+
+test('legacy reimports restore missing notes and corrections persist without affecting cash', async () => {
+  const legacy = {...Finance.empty(), bal:740, tx:[{n:'UPI to Arun',d:'2026-01-10',a:-260,c:'Other'}]};
+  const {run,element,storage} = await app({storage:new Map([['finwise',JSON.stringify(legacy)]])});
+  const rows = [{Date:'2026-01-10',Description:'UPI to Arun',Debit:260,Note:'Lend',Remarks:'book fund',UTR:'T1'}];
+  run(`readRows(${JSON.stringify(rows)});navigate('Borrowed & Lent');transferEditor(0)`);
+  assert.equal(run('S.tx.length'),1);
+  assert.equal(run('S.tx[0].remarks'),'book fund');
+  assert.equal(run('summary().lending.receive'),260);
+  element('transfer-kind').value='Regular';
+  element('transfer-form').onsubmit({preventDefault() {}});
+  const reload = await app({storage});
+  reload.run(`readRows(${JSON.stringify(rows)})`);
+  assert.equal(reload.run('S.bal'),740);
+  assert.equal(reload.run('summary().lending.receive'),0);
+  assert.equal(reload.run('averages().exp'),260);
+  assert.equal(reload.run('S.tx[0].note'),'Lend');
+});
+
+test('Transactions uses one Category dropdown for transfers, corrections and regular categories', async () => {
+  const {run,element,storage} = await app();
+  run(`readRows([
+    {Date:'2026-01-01',Description:'UPI to Anu',Note:'Lend',Amount:-300},
+    {Date:'2026-02-01',Description:'UPI from Anu',Amount:100}
+  ]); navigate('Transactions')`);
+  const table = element('list').innerHTML;
+  assert.match(table, /<th>Category<\/th><th>Amount<\/th><th><\/th>/);
+  assert.doesNotMatch(table, /<th>Borrowed|Classify/);
+  const debit = run('transactionCategory(S.tx[0],0)');
+  assert.match(debit, /value="Lent" selected/);
+  assert.match(debit, /value="Repaid"/);
+  assert.doesNotMatch(debit, /value="Borrowed"|value="Recovered"/);
+  const credit = run('transactionCategory(S.tx[1],1)');
+  assert.match(credit, /value="Borrowed"/);
+  assert.match(credit, /value="Recovered"/);
+  assert.doesNotMatch(credit, /value="Lent"|value="Repaid"/);
+  run("const categorySelect = {value:'Recovered'}; changeTransactionCategory(1,categorySelect)");
+  assert.equal(run('categorySelect.value'),'regular:Other');
+  assert.match(element('dialog').innerHTML,/value="Recovered" selected/);
+  assert.equal(run('averages().inc'),100);
+  element('transfer-kind').value = 'Recovered';
+  element('transfer-person').value = 'Anu';
+  element('transfer-form').onsubmit({preventDefault() {}});
+  assert.equal(run('summary().lending.receive'),200);
+  assert.equal(run('averages().inc'),0);
+  run("changeTransactionCategory(0,{value:'Edit'})");
+  assert.match(element('dialog').innerHTML,/value="Lent" selected/);
+  run("changeTransactionCategory(0,{value:'regular:Food'})");
+  assert.equal(run('averages().exp'),300);
+  assert.equal(run('summary().lending.receive'),0);
+  assert.match(element('list').innerHTML,/value="regular:Food" selected/);
+  const reload = await app({storage});
+  reload.run("navigate('Transactions'); changeTransactionCategory(0,{value:'Automatic'})");
+  assert.equal(reload.run('summary().lending.receive'),200);
+  assert.equal(reload.run('averages().exp'),0);
+  assert.equal(reload.run('S.tx[0].note'),'Lend');
+  assert.equal(reload.run('S.bal'),-200);
+});
+
+test('same-file duplicates and overlapping statements apply signed amounts just once without balances', async () => {
+  const {run} = await app();
+  run(`const credit = {Date:'2026-02-01',Description:'GPay from Jia',Narration:'Repay',Credit:100,UTR:'A1'};
+    const debit = {Date:'2026-01-02',Description:'UPI to Jia',Remark:'lend',Debit:300,UTR:'D1'};
+    readRows([credit,credit]);readRows([debit,credit,{...debit,UTR:'D2'}]);readRows([debit]);`);
+  assert.equal(run('S.tx.length'),3);
+  assert.equal(run('S.bal'),-500);
+  assert.equal(run('summary().lending.receive'),500);
+  assert.equal(run('summary().lending.entries[0].remaining'),200);
+});
+
+test('new manual transfers reconcile with statement rows, retaining the due date and both notes', async () => {
+  const {run,element} = await app();
+  run("navigate('Borrowed & Lent');transferEditor()");
+  for (const [key,value] of Object.entries({kind:'Borrowed',person:'Shiv',date:'2026-02-01',
+    due:'2026-03-15',amount:'500',note:'For train fare'})) element('transfer-'+key).value = value;
+  element('transfer-form').onsubmit({preventDefault() {}});
+  assert.equal(run('S.bal'),500);
+  run(`const feed = [{Date:'2026-02-01',Description:'UPI from Shiv',Credit:500,Note:'Lend'},
+    {Date:'2026-03-02',Description:'UPI to Shiv',Debit:200,Note:'Repay'}];
+    readRows(feed);readRows(feed);`);
+  assert.equal(run('S.tx.length'),2);
+  assert.equal(run('S.bal'),300);
+  assert.equal(run('summary().lending.pay'),300);
+  assert.equal(run('S.tx[0].transfer.due'),'2026-03-15');
+  assert.match(element('main').innerHTML,/For train fare/);
+  assert.equal(run('S.tx[0].note'),'Lend');
+});
+
+test('a matched manual transfer can close a statement, even with another payment that day', async () => {
+  const {run} = await app();
+  run(`S.tx.push({n:'Jia',a:-300,d:'2026-02-01',c:'Other',manualTransfer:true,
+      transfer:{kind:'Lent',person:'Jia'}});
+    S.bal = -300;
+    const statement = [
+      {Date:'2026-01-31',Description:'Salary',Amount:1500,Balance:1500},
+      {Date:'2026-02-01',Description:'UPI to Arun',Note:'Lend',Amount:-100,Balance:1400},
+      {Date:'2026-02-01',Description:'UPI to Jia',Note:'Lend',Amount:-300,Balance:1100}
+    ];
+    readRows(statement); readRows(statement);`);
+  assert.equal(run('S.tx.length'),3);
+  assert.equal(run('S.bal'),1100);
+  assert.equal(run('summary().lending.receive'),400);
+  assert.equal(run('month'),'2026-02');
+  assert.equal(run('averages().inc'),1500);
+});
+
 test('server mode ignores browser data and saves edits in revision order', async () => {
   const storage = new Map([['finwise', JSON.stringify({...Finance.empty(), bal:900})]]);
   const writes = [];
@@ -285,7 +413,9 @@ test('reset stays empty after a reload and all earlier pages remain accessible',
   const storage = first.storage;
   const {run, element} = await app({storage});
   assert.equal(run('S.tx.length'), 0);
-  assert.equal(run('Object.keys(PAGES).length'), 10);
+  assert.equal(run('Object.keys(PAGES).length'), 11);
+  run("navigate('Borrowed & Lent')");
+  assert.match(element('main').innerHTML, /Money to receive/);
   for (const p of ['Transactions','Spending','Autopay','Cash flow','Goals','Debts','Health','Check scenarios','Assistant','Dashboard']) {
     run(`navigate('${p}')`);
     assert.ok(element('main').innerHTML.includes(`<h1>${p}</h1>`));

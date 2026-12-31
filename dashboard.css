@@ -517,4 +517,20 @@ body:has(dialog[open]) { overflow: hidden }
   .ap-row { grid-template-columns: 1fr auto auto }
   .ap-row .tile-icon { display: none }
 }
+.transfer-person { border-top: 1px solid var(--line); padding: 14px 0 }
+.transfer-person summary { cursor: pointer; overflow-wrap: anywhere; line-height: 2 }
+.transfer-person summary::marker { color: var(--purple) }
+.transfer-person summary span, .transfer-person summary small { margin-left: 12px; display: inline-block; font-size: 12px; font-weight: 560 }
+.transfer-person[open] summary { margin-bottom: 10px }
+.transfer-person > button { margin: 8px 6px 0 0 }
+.transfer-person .review { background: #fff0da; color: #9c5100 }
+.transfer-person .transfer-row { grid-template-columns: minmax(0,1fr) auto auto auto; font-size: 13px }
+.transfer-source, .tx-notes, .transfer-row small { white-space: pre-wrap; overflow-wrap: anywhere }
+.tx-notes { display: block; color: #626980; margin-top: 3px }
+#transfer-form [hidden] { display: none }
+@media (max-width: 620px), (min-width: 1051px) and (max-width: 1260px) {
+  .transfer-person .transfer-row { grid-template-columns: minmax(0,1fr) auto auto }
+  .transfer-row .reminder-status { grid-column: 1/-1; justify-self: start }
+  .transfer-row button { grid-column: 3; grid-row: 1 }
+}
 @media(prefers-reduced-motion:reduce) { * { transition: none !important } }

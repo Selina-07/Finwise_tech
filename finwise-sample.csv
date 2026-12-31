@@ -2,10 +2,10 @@ Date,Description,Note,Amount,Category,Balance
 2026-11-01,Monthly salary,Salary,50000,Income,50000
 2026-11-02,House rent,Rent,-12000,Bills,38000
 2026-11-04,UPI to Rahul - Lend,Lend,-5000,Lend,33000
-2026-11-06,UPI from Priya - Borrow,Borrow,10000,Borrow,43000
+2026-11-06,UPI from Priya - Borrow,Lend,10000,Borrow,43000
 2026-11-08,BigBasket groceries,Groceries,-3500,Groceries,39500
 2026-11-10,Netflix,Monthly subscription,-649,Subscriptions,38851
 2026-11-14,Metro and fuel,Travel,-2500,Travel,36351
-2026-11-18,UPI from Rahul - Return,Return,2000,Return,38351
+2026-11-18,UPI from Rahul - Return,Repay,2000,Return,38351
 2026-11-22,UPI to Priya - Repay,Repay,-1000,Repay,37351
 2026-11-27,Electricity bill,Electricity,-1351,Bills,36000

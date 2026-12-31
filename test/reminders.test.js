@@ -139,6 +139,48 @@ test('30-day cycles count from purchase through short months and leap years', ()
   assert.equal(Finance.validSchedule({...plan, intervalDays:0}), false);
 });
 
+test('verified reminders include only this account’s open amounts due tomorrow, once', async t => {
+  const f = fixture(t);
+  const loan = (person, a, due = '2028-02-29') => ({n:person,d:'2028-01-01',a,c:'Other',
+    transfer:{kind:a < 0 ? 'Lent' : 'Borrowed',person,due}});
+  const tx = [loan('Alice',-500),loan('Ben',700),loan('Chris',900),loan('Dana',150,'2028-03-01'),
+    {n:'Alice',d:'2028-02-01',a:230,note:'repay private note'},
+    {n:'Chris',d:'2028-02-05',a:-900,remarks:'repay'}];
+  f.db.prepare('UPDATE trackers SET state = ? WHERE user_id = 1').run(JSON.stringify({rec:[subscription],tx}));
+  f.db.prepare('INSERT INTO users VALUES(2,?)').run('another@example.com');
+  f.db.prepare('INSERT INTO trackers VALUES(2,?)').run(JSON.stringify({rec:[],tx:[loan('Other',888)]}));
+  f.time += 60_000;
+  await f.service.run();
+  assert.equal(f.mail.length,0);
+  await f.enable();
+  await f.service.run();
+  await f.create().run();
+  assert.equal(f.mail.length,1);
+  assert.equal(f.mail[0].to,user.email);
+  assert.match(f.mail[0].text,/Music/);
+  assert.match(f.mail[0].text,/To receive.*₹270/);
+  assert.match(f.mail[0].text,/To pay.*₹700/);
+  assert.doesNotMatch(f.mail[0].text,/Alice|Ben|private|₹900|₹888|₹150\s/);
+});
+
+test('a settled personal loan needs no email even when no subscriptions are tracked', async t => {
+  const f = fixture(t, []);
+  await f.enable();
+  const tx = [{n:'Mira',d:'2028-02-15',c:'Other',a:-100,
+    transfer:{person:'Mira',kind:'Lent',due:'2028-02-29'}},
+    {n:'Mira',d:'2028-02-27',c:'Other',a:100,note:'Repay'}];
+  const save = () => f.db.prepare('UPDATE trackers SET state = ?').run(JSON.stringify({rec:[],tx}));
+  save();
+  f.time += 60_000;
+  await f.service.run();
+  assert.equal(f.mail.length,0);
+  tx.pop();
+  save();
+  await f.service.run();
+  assert.equal(f.mail.length,1);
+  assert.match(f.mail[0].text,/To receive.*₹100/);
+});
+
 test('30-day emails start the day before the first renewal and repeat once per cycle', async t => {
   const plan = {n:'Video', type:'Subscription', used:true, a:499, startDate:'2026-12-01', intervalDays:30};
   const f = fixture(t, [plan, {...plan, n:'Stopped', cancel:true}]);

@@ -5,8 +5,8 @@ const chatHistory = [];
 // the figures the AI is allowed to use
 function moneyFacts(question){
   const f = forecast();
-  const total = {};
-  S.tx.filter(t => t.a < 0).forEach(t => total[t.c] = (total[t.c] || 0) - t.a);
+  const total = Object.create(null);
+  S.tx.filter(t => t.a < 0 && !Lending.kind(t)).forEach(t => total[t.c] = (total[t.c] || 0) - t.a);
   const amount = Number((question.replace(/,/g,'').match(/\d+/) || [0])[0]);
   return {
     today: ymd(new Date()),

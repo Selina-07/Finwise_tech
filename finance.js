@@ -1,5 +1,6 @@
 // Shared by the dashboard API and the browser-only version of FinWise.
 const Finance = (() => {
+  const transfers = typeof module !== 'undefined' ? require('./lending') : Lending;
   const sum = values => values.reduce((a, b) => a + b, 0);
   const empty = () => ({tx: [], rec: [], loans: [], goals: [], bal: 0, scen: []});
 
@@ -55,7 +56,7 @@ const Finance = (() => {
     const records = (list, check) => Array.isArray(list) &&
       list.every(item => item && typeof item.n === 'string' && check(item));
     return s && numeric(s.bal)
-      && records(s.tx, t => validDate(t.d) && numeric(t.a) && typeof t.c === 'string')
+      && records(s.tx, t => validDate(t.d) && numeric(t.a) && typeof t.c === 'string' && transfers.valid(t, validDate))
       && records(s.rec, r => numeric(r.a) && validSchedule(r)
         && ['Subscription', 'EMI', 'Bill'].includes(r.type) && typeof r.used === 'boolean')
       && records(s.loans, l => [l.p, l.e, l.r].every(numeric)
@@ -73,8 +74,11 @@ const Finance = (() => {
   }
 
   function summarize(state, today) {
+    const lending = transfers.analyze(state.tx);
+    const excluded = new Set(lending.entries.map(e => e.index));
     const months = Object.create(null);
-    for (const t of state.tx) {
+    for (const [index,t] of state.tx.entries()) {
+      if (excluded.has(index)) continue;
       const m = months[t.d.slice(0, 7)] ??= {inc: 0, exp: 0, cats: Object.create(null)};
       if (t.a > 0) m.inc += t.a;
       else {
@@ -89,6 +93,7 @@ const Finance = (() => {
     const mean = field => sum(window.map(k => months[k][field])) / (window.length || 1);
     const inc = mean('inc'), exp = mean('exp');
     const report = {
+      lending,
       months,
       window,
       averages: {inc, exp, left: inc - exp},
@@ -140,7 +145,7 @@ const Finance = (() => {
     ];
 
     return {
-    score: state.tx.length ? Math.round(sum(parts.map(p => p[1]))) : 0,
+    score: ms.length ? Math.round(sum(parts.map(p => p[1]))) : 0,
     parts
 };
 

@@ -1,6 +1,7 @@
 ﻿'use strict';
 const {createHash, randomInt, randomUUID} = require('node:crypto');
 const Finance = require('./finance');
+const Lending = require('./lending');
 const MINUTE = 60_000;
 
 function resendMailer(apiKey, from, send = fetch) {
@@ -98,7 +99,7 @@ function createReminders(db, {mailer, now = Date.now} = {}) {
     try {
       await mailer({to: email, key: randomUUID(), signal, subject: 'Verify your FinWise reminders',
         text: 'Your FinWise verification code is ' + code + '. It expires in 10 minutes.\n\n' +
-          'Enter it in Autopay to enable subscription reminders. If you did not request this, ignore this email.'});
+          'Enter it in FinWise to enable subscription and repayment reminders. If you did not request this, ignore this email.'});
     } catch {
       if (!signal.aborted) db.prepare('UPDATE reminders SET code_hash = NULL WHERE user_id = ? AND code_hash = ?').run(id, hash);
       return [502, 'Could not send a verification code. Please try again later'];
@@ -110,7 +111,8 @@ function createReminders(db, {mailer, now = Date.now} = {}) {
   const claim = db.prepare(`INSERT INTO reminder_deliveries (user_id, due, mail_key, retry_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(user_id, due) DO UPDATE SET retry_at = excluded.retry_at
     WHERE sent = 0 AND retry_at <= ? RETURNING mail_key`);
-  const tracker = db.prepare(`SELECT email, json_extract(state, '$.rec') AS records FROM reminders
+  const tracker = db.prepare(`SELECT email, json_extract(state, '$.rec') AS records,
+    CASE WHEN instr(state, '"due"') AND instr(state, ?) THEN json_extract(state, '$.tx') END AS transactions FROM reminders
     JOIN users ON users.id = reminders.user_id JOIN trackers ON trackers.user_id = users.id
     WHERE reminders.user_id = ? AND enabled = 1 AND time_zone = ? AND state IS NOT NULL
     AND NOT EXISTS (SELECT 1 FROM reminder_deliveries d WHERE d.user_id = users.id AND d.due = ?
@@ -126,19 +128,27 @@ function createReminders(db, {mailer, now = Date.now} = {}) {
         const due = dueTomorrow(time, zone);
         if (!due) continue;
         const date = due.toISOString().slice(0, 10);
-        const row = tracker.get(id, zone, date, time);
+        // Only materialize transaction history when tomorrow appears as a due date.
+        const row = tracker.get(date, id, zone, date, time);
         if (!row?.records) continue;
         const items = subscriptions(JSON.parse(row.records), date);
-        if (!items.length) continue;
+        const repayments = row.transactions ? Lending.analyze(JSON.parse(row.transactions)).entries
+          .filter(e => e.due === date && e.remaining > 0 && !e.review) : [];
+        if (!items.length && !repayments.length) continue;
         const delivery = claim.get(id, date, randomUUID(), time + 5 * MINUTE, time);
         if (!delivery) continue;
         const lines = items.map(r => '- ' + r.n.replace(/\s+/g, ' ').slice(0, 150) + ' — ₹' +
           r.a.toLocaleString('en-IN', {maximumFractionDigits: 2}));
+        // Keep personal names and statement notes out of the email provider.
+        for (const e of repayments) {
+          lines.push('- ' + (e.kind === 'Lent' ? 'To receive' : 'To pay') + ' — ₹' +
+            e.remaining.toLocaleString('en-IN', {maximumFractionDigits: 2}) + ' (Borrowed & Lent)');
+        }
         let failed = 0;
         try {
           await mailer({to: row.email, key: delivery.mail_key, signal,
-            subject: 'FinWise subscription renewal reminder',
-            text: 'Subscriptions due tomorrow (' + date + ')\n\n' + lines.join('\n') +
+            subject: repayments.length ? 'FinWise payments due tomorrow' : 'FinWise subscription renewal reminder',
+            text: (repayments.length ? 'Payments' : 'Subscriptions') + ' due tomorrow (' + date + ')\n\n' + lines.join('\n') +
               '\n\nYou can turn off these emails in FinWise under Autopay.'});
         } catch {
           failed = 1;
