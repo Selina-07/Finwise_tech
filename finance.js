@@ -116,8 +116,8 @@ const Finance = (() => {
     const surplus = left - (extra.emi || 0);
     const rate = inc ? surplus / inc : 0;
     const dti = inc ? emi / inc : 0;
-    const funds = Math.max(0, state.bal - (extra.once || 0)
-      + sum(state.goals.filter(g => /emergency/i.test(g.n)).map(g => g.s)));
+    // goal savings are already inside the bank balance, so count the balance only
+    const funds = Math.max(0, state.bal - (extra.once || 0));
     const cover = exp ? funds / exp : 0;
     const ms = Object.values(report.months);
     const good = ms.filter(m => m.inc > m.exp).length;

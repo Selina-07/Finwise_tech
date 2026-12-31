@@ -51,6 +51,11 @@ function checkNewLoan() {
 }
 
 PAGES.Debts = () => {
+  const missing = S.loans.filter(l => !l.closed && !(l.p > 0));
+  if (missing.length) {
+    $('main').innerHTML += card('Complete your loan details',
+      `<p class="notice">Enter the outstanding amount and interest rate for: ${missing.map(l => esc(l.n)).join(', ')}. Until then the debt total is too low.</p>`);
+  }
   const x = Math.max(0, Number(S.extra) || 0);
   const report = Debt.analyze(S, summary(), x);
   const today = new Date();
@@ -87,5 +92,5 @@ PAGES.Debts = () => {
       + table(['Strategy', 'Months', 'Total interest', 'Interest saved'], plans))
     + card('Can you take another loan?', field('na', 'Loan amount') + field('nr', 'Yearly rate %') + field('nm', 'Months') + '<button class="go" onclick="checkNewLoan()">Check</button><div id="impact"></div>')
     + card('Payment history', history.length ? table(['Date', 'Loan', 'Paid', 'Interest', 'Principal'],
-      history.map(h => [h.d, esc(h.n), money(h.amount), money(h.interest), money(h.principal)])) : '<p>Payments you mark as paid appear here.</p>');
+      history.map(h => [niceDay(h.d), esc(h.n), money(h.amount), money(h.interest), money(h.principal)])) : '<p>Payments you mark as paid appear here.</p>');
 };

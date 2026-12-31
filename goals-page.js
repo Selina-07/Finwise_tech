@@ -41,5 +41,5 @@ PAGES.Goals = () => {
     + card('Savings goals', rows.length ? table(['Goal', 'Saved', 'Needed a month', 'Verdict', 'Suggested timeline', 'Add savings', ''], rows)
       + '<p><small>Use a minus amount to take money out. Adding savings does not change your bank balance.</small></p>' : '<p>No goals yet. Add one below.</p>')
     + card('New goal', field('gn', 'Goal name', 'text') + field('gt', 'Target') + field('gs', 'Saved so far') + field('gm', 'Months') + '<button class="go" onclick="addGoal()">Add goal</button>')
-    + card('Savings history', history.length ? table(['Date', 'Goal', 'Amount'], history.map(h => [h.d, esc(h.n), money(h.amount)])) : '<p>Money you add to a goal appears here.</p>');
+    + card('Savings history', history.length ? table(['Date', 'Goal', 'Amount'], history.map(h => [niceDay(h.d), esc(h.n), money(h.amount)])) : '<p>Money you add to a goal appears here.</p>');
 };

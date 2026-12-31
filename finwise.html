@@ -28,6 +28,7 @@
 <script>
 // ---------- helpers ----------
 const $ = id => document.getElementById(id);
+const niceDay = d => new Date(d + 'T00:00:00').toLocaleDateString('en-GB', {day:'numeric', month:'short', year:'numeric'});
 const num = id => Number($(id).value) || 0;
 const rupees = new Intl.NumberFormat('en-IN', {style:'currency', currency:'INR', minimumFractionDigits:0, maximumFractionDigits:2});
 const money = v => rupees.format(v);
@@ -279,7 +280,7 @@ function alerts(){
   const list = S.rec.filter(r => !r.cancel).map(r => ({r, days: daysTo(nextDue(r))})).filter(x => x.days <= 7).sort((a,b) => a.days - b.days);
   const out = list.map(x => `${esc(x.r.n)}: ${money(x.r.a)} ${x.days === 0 ? 'due today' : x.days === 1 ? 'due tomorrow' : 'due in ' + x.days + ' days'}`);
   const f = forecast();
-  if (S.tx.length && f.short) out.unshift(`<span class="r">Cash shortage expected on ${f.short}. Delay non-essential spends, cancel unused plans or move a due date after payday.</span>`);
+  if (S.tx.length && f.short) out.unshift(`<span class="r">Cash shortage expected on ${niceDay(f.short)}. Delay non-essential spends, cancel unused plans or move a due date after payday.</span>`);
   const load = sum(list.map(x => x.r.a));
   if (load > S.bal*0.5 && load) out.push(`Heavy week: ${money(load)} of commitments`);
   return out;
@@ -322,7 +323,7 @@ const PAGES = {
   Autopay(){ renderAutopay(); },
   'Cash flow'(){
     const f = forecast();
-    $('main').innerHTML += `<div class="grid">${stat('Balance in 30 days',money(f.points[29].bal),'g')}${stat('In 90 days',money(f.points[89].bal),'g')}${stat('Lowest, on '+f.lowDate,money(f.low),f.low<0?'r':'y')}</div>` + card('Predicted balance','<canvas id="c3"></canvas>') + card('What to watch',bullets(alerts()));
+    $('main').innerHTML += `<div class="grid">${stat('Balance in 30 days',money(f.points[29].bal),'g')}${stat('In 90 days',money(f.points[89].bal),'g')}${stat('Lowest, on '+niceDay(f.lowDate),money(f.low),f.low<0?'r':'y')}</div>` + card('Predicted balance','<canvas id="c3"></canvas>') + card('What to watch',bullets(alerts()));
     draw('c3','line',f.points.map(p=>p.d),[{label:'Balance',data:f.points.map(p=>p.bal),borderColor:'#5cc8b8', backgroundColor:'#5cc8b822', fill:true}]);
   },
   Goals(){}, // replaced in goals-page.js
@@ -334,7 +335,7 @@ const PAGES = {
         const extra = {emi:s.emi, once:s.once};
         const f = forecast(extra);
         const left = averages().left - s.emi;
-        const gap = sum(S.goals.map(g => Math.max(0, g.t-g.s))) + s.once;
+        const gap = sum(S.goals.map(g => Math.max(0, g.t-g.s)));
         return [esc(s.n), money(s.emi), money(left), money(f.low), health(extra).score, left > 0 ? Math.ceil(gap/left) : 'Stalled', f.low >= 0 && left > 0 ? '<span class="g">Affordable</span>' : '<span class="r">Risky</span>'];
       })) + '<button onclick="S.scen=[];save();render()">Clear scenarios</button>');
   },
@@ -393,15 +394,46 @@ function changeTransactionCategory(i, select) {
   save();
   rows($('tx-search').value);
 }
-function rows(q){
+let txPage = 0;
+function rows(q, pageNo = 0){
   const list = S.tx.map((t,i) => [t,i]).filter(([t]) =>
     [t.n,Lending.kind(t) || t.c,t.d,...Lending.details(t),t.transfer?.person].join(' ').toLowerCase().includes(q.toLowerCase())
-  ).sort((a,b) => b[0].d.localeCompare(a[0].d)).slice(0,200);
-  $('list').innerHTML = table(['Date','Description','Category','Amount',''], list.map(([t,i]) => {
+  ).sort((a,b) => b[0].d.localeCompare(a[0].d));
+  const size = 50; // rows on one page
+  const pages = Math.max(1, Math.ceil(list.length / size));
+  txPage = Math.min(Math.max(0, pageNo), pages - 1);
+  const turn = (step, label, off) => `<button ${off ? 'disabled' : ''} onclick="rows($('tx-search').value, ${txPage + step})">${label}</button>`;
+  $('list').innerHTML = table(['Date','Description','Category','Amount',''], list.slice(txPage * size, (txPage + 1) * size).map(([t,i]) => {
     const notes = Lending.details(t).map(esc).join(' · ');
-    return [t.d, esc(t.n) + (notes ? `<small class="tx-notes">${notes}</small>` : ''),
-      transactionCategory(t,i), `<span class="${t.a>0?'g':'r'}">${money(t.a)}</span>`, `<button onclick="deleteTx(${i})">Delete</button>`];
-  }));
+    return [niceDay(t.d), esc(t.n) + (notes ? `<small class="tx-notes">${notes}</small>` : ''),
+      transactionCategory(t,i), `<span class="${t.a>0?'g':'r'}">${money(t.a)}</span>`, `<button onclick="editTx(${i})">Edit</button><button onclick="deleteTx(${i})">Delete</button>`];
+  })) + `<p>${turn(-1, 'Previous', txPage === 0)} Page ${txPage + 1} of ${pages} ${turn(1, 'Next', txPage === pages - 1)}</p>`;
+}
+function editTx(i){
+  const t = S.tx[i];
+  $('dialog').innerHTML = `<h3 id="dialog-title">Edit transaction</h3>`
+    + field('ed','Date','date') + field('en','Description','text') + field('ea','Amount (minus for expense)')
+    + `<button class="go" onclick="saveTx(${i})">Save</button><button onclick="$('dialog').close()">Cancel</button>`;
+  $('ed').value = t.d;
+  $('en').value = t.n;
+  $('ea').value = t.a;
+  $('dialog').showModal();
+}
+function saveTx(i){
+  const t = S.tx[i];
+  const d = $('ed').value;
+  const n = $('en').value.trim();
+  const a = num('ea');
+  if (!Finance.validDate(d) || !n || !a) return alert('Fill date, description and amount');
+  const emiPayment = S.loans.some(l => (l.history || []).some(h => h.d === t.d && h.amount === -t.a && Debt.key(l.n) === Debt.key(t.n)));
+  if (emiPayment) return alert('This is a loan EMI payment. Delete it and mark it as paid again.');
+  if (Lending.kind(t) && Math.sign(a) !== Math.sign(t.a)) return alert('Keep the same plus or minus sign for a borrowed or lent entry.');
+  // nb marks imported rows that were never added to the balance.
+  if (!t.nb) S.bal = Math.round((S.bal - t.a + a) * 100) / 100;
+  Object.assign(t, {d, n, a});
+  $('dialog').close();
+  save();
+  render();
 }
 // Deleting also reverses what the transaction did to the balance and to any loan.
 function deleteTx(i){
@@ -450,7 +482,7 @@ function ask(){
   let ans;
   if (/afford/.test(q) && amount) {
     const f = forecast({once:amount});
-    ans = f.low >= 0 ? `Yes. Your lowest balance would be ${money(f.low)}.` : `Not safely. You would go short on ${f.short}.`;
+    ans = f.low >= 0 ? `Yes. Your lowest balance would be ${money(f.low)}.` : `Not safely. You would go short on ${niceDay(f.short)}.`;
   }
   else if (/bill|due|sub|upcoming|autopay/.test(q)) ans = bullets(alerts());
   else if (/risk|short|blind/.test(q)) ans = bullets([...alerts(), ...blindSpots()]);
