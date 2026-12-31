@@ -299,7 +299,7 @@ function modal(title, content) {
 function drill(index) {
   const {name, members, value} = categories()[index];
   const rows = S.tx.filter(t => members.includes(t.c) && monthOf(t) === month && t.a < 0 && !Lending.kind(t))
-    .sort((a,b) => b.d.localeCompare(a.d)).map(t => [t.d, esc(t.n), money(-t.a)]);
+    .sort((a,b) => b.d.localeCompare(a.d)).map(t => [niceDay(t.d), esc(t.n), money(-t.a)]);
   modal(name + ' · ' + formatMonth(month), table(['Date','Description','Amount'], rows)
     + `<p>Total spent <b>${money(value)}</b></p>`);
 }

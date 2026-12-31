@@ -6,7 +6,7 @@ const path = require("node:path");
 const Finance = require("./finance");
 const Debt = require("./debt");
 const Goals = require("./goals");
-const { askAI } = require("./assistant");
+const { reply } = require("./assistant");
 const { openDatabase } = require("./db");
 const { createAuth } = require("./auth");
 const { createReminders, resendMailer } = require("./reminders");
@@ -225,7 +225,7 @@ function startServer(filename, { publicUrl, mailer, now } = {}) {
         if (!body) return;
         const question = String(body.data?.question || "").slice(0, 500);
         if (!question) return error(400, "Ask a question");
-        return json(200, { answer: await askAI({ ...body.data, question }) });
+        return json(200, await reply(user.id, { ...body.data, question }));
       }
 
       const debts = url.pathname === "/api/debts";
