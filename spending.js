@@ -15,7 +15,7 @@ function blindSpots() {
 
   const same = {};
   const fixed = {};
-  for (const t of S.tx.filter(t => t.a < 0).sort((a, b) => a.d.localeCompare(b.d))) {
+  for (const t of S.tx.filter(t => t.a < 0 && !Lending.kind(t)).sort((a, b) => a.d.localeCompare(b.d))) {
     const name = t.n.trim().toLowerCase();
     (same[t.d + '|' + name + '|' + t.a] ??= []).push(t);
     if (/Subscriptions|EMI|Bills/.test(t.c)) (fixed[name] ??= []).push(t);

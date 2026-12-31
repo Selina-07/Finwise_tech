@@ -13,7 +13,7 @@ function paymentsOn(date){
 // group the daily forecast into weeks
 function weeksOf(points){
   const inc = averages().inc;
-  const pays = S.tx.filter(t => t.a > 0 && /salary|stipend/i.test(t.n)).sort((a,b) => a.d.localeCompare(b.d));
+  const pays = S.tx.filter(t => t.a > 0 && /salary|stipend/i.test(t.n) && !Lending.kind(t)).sort((a,b) => a.d.localeCompare(b.d));
   const payday = pays.length ? Number(pays[pays.length-1].d.slice(8)) : 1; // same rule as forecast()
   const weeks = [];
   let before = S.bal;

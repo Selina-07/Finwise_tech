@@ -5,7 +5,7 @@ function reminderPanel(settings) {
   const status = !configured ? 'Unavailable' : !enabled ? (pending ? 'Verify email' : 'Off')
     : failed ? 'Delivery failed' : 'On';
   const description = configured
-    ? `FinWise sends subscription names, amounts and due dates via Resend at <b>9 AM (${esc(zone)})</b> the day before renewal. The server must be online, but you can close your browser.`
+    ? `FinWise emails subscription renewals and outstanding personal repayments via Resend at <b>9 AM (${esc(zone)})</b> the day before they’re due. The server must be online, but you can close your browser.`
     : 'The server needs an email provider before it can send reminders. See “Subscription email reminders” in the README for setup. In-app alerts are still available.';
   const request = `<button type="button" class="${pending ? '' : 'go'}" onclick="loadEmailReminders('request')">${pending ? 'Resend code' : 'Send verification code'}</button>`;
   let controls = '';
@@ -23,7 +23,7 @@ function reminderPanel(settings) {
     controls = request;
   }
   return `<div class="reminder-heading"><span class="tile-icon">${icon('bell')}</span>
-    <h3>Subscription emails</h3><span class="reminder-status ${enabled && configured && !failed ? 'active' : ''}">${status}</span></div>
+    <h3>Reminder emails</h3><span class="reminder-status ${enabled && configured && !failed ? 'active' : ''}">${status}</span></div>
     <p>${description}</p>
     ${configured ? `<p>Account email <b>${esc(email)}</b></p>` : ''}
     ${failed && configured && enabled ? '<p class="r">The last reminder could not be sent. Check your upcoming payments in FinWise.</p>' : ''}
@@ -34,7 +34,7 @@ function reminderPanel(settings) {
 async function loadEmailReminders(action) {
   const panel = $('email-reminders');
   if (!endpoint || !account) {
-    panel.innerHTML = '<h3>Subscription emails</h3>Sign in through the FinWise server to enable email reminders.';
+    panel.innerHTML = '<h3>Reminder emails</h3>Sign in through the FinWise server to enable email reminders.';
     return;
   }
   if (!action) panel.innerHTML = '<p>Loading email settings…</p>';
@@ -57,7 +57,7 @@ async function loadEmailReminders(action) {
     if (action === 'request') $('reminder-code')?.focus();
   } catch (error) {
     if (panel !== $('email-reminders')) return;
-    if (!action) panel.innerHTML = '<h3>Subscription emails</h3><div id="reminder-error" role="alert"></div><button onclick="loadEmailReminders()">Retry</button>';
+    if (!action) panel.innerHTML = '<h3>Reminder emails</h3><div id="reminder-error" role="alert"></div><button onclick="loadEmailReminders()">Retry</button>';
     $('reminder-error').textContent = error.message;
   } finally {
     controls.forEach(control => control.disabled = false);

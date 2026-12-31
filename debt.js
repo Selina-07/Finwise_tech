@@ -1,5 +1,6 @@
 // Debt & EMI rules, shared by the server (require) and the browser (<script>).
 const Debt = (() => {
+  const transfers = typeof module !== 'undefined' ? require('./lending') : Lending;
   const round = x => Math.round(x * 100) / 100;
   const sum = values => values.reduce((a, b) => a + b, 0);
   // "Bike loan" and "Bike loan EMI" are the same debt.
@@ -70,7 +71,8 @@ const Debt = (() => {
     loan.p = Math.max(0, round(loan.p - principal));
     (loan.history ??= []).push({d: date, amount, interest, principal});
     // If an imported statement already has this EMI, don't deduct it twice.
-    const recorded = state.tx.some(t => t.a < 0 && t.c === 'EMI' && t.d.slice(0, 7) === month && key(t.n) === key(loan.n));
+    const recorded = state.tx.some(t => t.a < 0 && t.c === 'EMI' && !transfers.kind(t)
+      && t.d.slice(0, 7) === month && key(t.n) === key(loan.n));
     if (!recorded) {
       state.tx.push({d: date, n: emiName(loan), a: -amount, c: 'EMI'});
       state.bal = round(state.bal - amount);
@@ -85,6 +87,7 @@ const Debt = (() => {
 
   // Reverses pay() when its transaction is deleted.
   function unpay(state, tx) {
+    if (transfers.kind(tx)) return;
     for (const loan of state.loans) {
       const i = (loan.history || []).findIndex(h => h.d === tx.d && h.amount === -tx.a && key(loan.n) === key(tx.n));
       if (i < 0) continue;

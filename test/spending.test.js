@@ -4,11 +4,12 @@ const {readFileSync} = require('node:fs');
 const {join} = require('node:path');
 const vm = require('node:vm');
 const Finance = require('../finance');
+const Lending = require('../lending');
 const Debt = require('../debt');
 
 function spots(tx) {
   const S = {...Finance.empty(), tx};
-  const context = vm.createContext({S, Finance, sum: a => a.reduce((x, y) => x + y, 0),
+  const context = vm.createContext({S, Finance, Lending, sum: a => a.reduce((x, y) => x + y, 0),
     monthly: () => Finance.summarize(S, '2026-12-31').months, money: v => '₹' + v, esc: String,
     ymd: () => '2026-12-31', formatMonth: m => m});
   vm.runInContext(readFileSync(join(__dirname, '..', 'spending.js'), 'utf8'), context);
@@ -31,6 +32,13 @@ test('finds duplicates, a price rise and a new category', () => {
 test('a bill that varies every month is not reported as a price change', () => {
   const text = spots([10, 11, 12].map((m, i) => tx(`2026-${m}-15`, 'Electricity bill', -1400 - i * 90, 'Bills')));
   assert.doesNotMatch(text, /changed from/);
+});
+
+test('spending alerts ignore detected and manually classified transfers', () => {
+  const normal = tx('2026-11-01', 'Sam', -500, 'Bills');
+  const personal = tx('2026-12-01', 'Sam', -1500, 'Bills');
+  assert.equal(spots([normal, {...personal, note:'Lend'},
+    {...personal, transfer:{kind:'Repaid',person:'Sam'}}]), '');
 });
 
 test('deleting a marked EMI payment puts the loan back', () => {

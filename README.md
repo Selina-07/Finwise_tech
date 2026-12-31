@@ -60,11 +60,17 @@
 - Use **Autopay → Add payment** to enter payments manually. Statement imports leave payments and loans unchanged. Loans entered in Debts still sync their EMIs.
 - New subscriptions default to **Every 30 days**. Enter the original purchase date to preview the next renewal and reminder. A 1 December start renews on 31 December and 30 January, with reminders on 30 December and 29 January.
 - Existing monthly and yearly schedules keep their calendar dates. To convert a subscription, edit it and select **Every 30 days**.
-- To receive email reminders, verify your address under **Subscription emails** and keep the server running. It checks for renewals the following day starting at 9 AM in the time zone saved during verification.
+- Verify **Reminder emails** and keep the server running. Starting at 9 AM in your verified time zone, one email covers tomorrow’s renewals and outstanding personal repayments. Changes after that day's email are visible in the app.
 - Monitors upcoming payment and renewal dates.
 - Provides reminders for upcoming financial commitments.
 - Highlights unused subscriptions and potential savings from cancelling them.
 - Supports browser-based and email reminder functionality.
+
+### Borrowed & Lent
+
+Use the word **Lend** for a loan (debit = lent, credit = borrowed) or **Repay** for a repayment (debit = repaid, credit = recovered). Use signed amounts or explicit debit/credit columns. Existing records are scanned without changing saved balances. Re-import statements to recover notes missing from older imports.
+
+Open a person’s history to edit a name or repayment date. Matching uses the oldest open amount in the same direction for that name. Give different people unique aliases. In **Transactions → Category**, choose a transfer type, **Edit details** to correct a person or due date, or a regular category to remove the transfer classification. **Use keywords** restores automatic detection. A new manual transfer affects cash once. Updates to an existing classification never move money. Personal repayments in reminder emails include amounts and direction only.
 
 ### 8. Financial Health Analysis
 - Evaluates the user's financial position using available financial data.

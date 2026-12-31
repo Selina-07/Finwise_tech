@@ -108,7 +108,7 @@ test('serves the dashboard assets and rejects malformed data and cross-origin wr
   t.after(server.close);
   const api = await server.signUp('a@example.com');
   assert.match(await (await fetch(server.root, {headers:{cookie:api.cookie}})).text(), /name="finwise-api"/);
-  for (const file of ['finwise.html','dashboard.css','finance.js','storage.js','dashboard.js','autopay-page.js','cashflow-page.js','reminder-settings.js','assets/inter.woff2']) {
+  for (const file of ['finwise.html','dashboard.css','finance.js','storage.js','dashboard.js','autopay-page.js','cashflow-page.js','reminder-settings.js','lending.js','lending-page.js','assets/inter.woff2']) {
     assert.equal((await fetch(server.root + '/' + file, {headers:{cookie:api.cookie}})).status, 200);
   }
   for (const file of ['server.js','reminders.js','.env','data/finwise.sqlite','.git/config']) {
@@ -120,6 +120,27 @@ test('serves the dashboard assets and rejects malformed data and cross-origin wr
   assert.equal((await api.write(invalid, 0)).status, 400);
   assert.equal((await api.write(fixture(), 0, {origin:'https://example.com'})).status, 403);
   assert.equal((await api.read()).revision, 0);
+});
+
+test('saved personal transfers and manual corrections are isolated per signed-in account', async t => {
+  const server = await listen(':memory:');
+  t.after(server.close);
+  const alice = await server.signUp('alice@example.com');
+  const bob = await server.signUp('bob@example.com');
+  const state = {...Finance.empty(), bal:700, tx:[
+    {d:'2026-01-04',a:-500,c:'Other',n:'Ravi',note:'Lend'},
+    {d:'2026-02-01',a:200,c:'Other',n:'Transfer',transfer:{kind:'Recovered',person:'Ravi'}}
+  ]};
+  assert.equal((await alice.write(state,0)).status,200);
+  assert.equal((await bob.write(Finance.empty(),0)).status,200);
+  const saved = await alice.read();
+  assert.deepEqual(saved.state,state);
+  assert.equal(saved.summary.lending.receive,300);
+  assert.equal(saved.summary.averages.inc,0);
+  assert.deepEqual((await bob.read()).summary.lending.entries,[]);
+  state.tx[1].transfer.kind = 'Repaid';
+  assert.equal((await alice.write(state,1)).status,400);
+  assert.equal((await alice.read()).summary.lending.receive,300);
 });
 
 test('requires sign-in, keeps accounts separate and limits password guesses', async t => {
