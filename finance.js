@@ -102,6 +102,13 @@ const Finance = (() => {
       debt: sum(state.loans.map(l => l.p)),
       emi: Math.max(sum(state.loans.filter(l => !l.closed).map(l => l.e)), sum(state.rec.filter(r => r.type === 'EMI' && !r.cancel).map(r => r.a)))
     };
+    // EMIs seen in statements count too, unless Debts or Autopay already lists them
+    const simple = n => n.toLowerCase().replace(/\b(emi|loan)\b/g, '').replace(/\s+/g, ' ').trim();
+    const listed = new Set([...state.loans.map(l => simple(l.n)),
+      ...state.rec.filter(r => r.type === 'EMI').map(r => simple(r.n))]);
+    const unlisted = state.tx.filter((t, i) => !excluded.has(i) && t.a < 0 && t.c === 'EMI'
+      && window.includes(t.d.slice(0, 7)) && !listed.has(simple(t.n)));
+    report.emi += sum(unlisted.map(t => -t.a)) / (window.length || 1);
     report.health = health(state, report);
     return report;
   }

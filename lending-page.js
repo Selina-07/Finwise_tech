@@ -140,7 +140,7 @@ function transferEditor(index = -1, source = -1, selectedType) {
     } else {
       const amount = t ? t.a : num('transfer-amount') * (Lending.debit(choice) ? -1 : 1);
       const record = t || {n:transfer.person, d:date, a:amount, c:'Other', note:$('transfer-note').value, manualTransfer:true};
-      if (!Finance.validDate(date) || !amount || !Lending.valid({...record,transfer}, Finance.validDate)) {
+      if (!Finance.validDate(date) || date > ymd(new Date()) || !amount || !Lending.valid({...record,transfer}, Finance.validDate)) {
         return alert('Check the type, amount and dates. Repayment cannot be due before the transaction.');
       }
       if (!t) {

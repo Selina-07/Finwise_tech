@@ -5,8 +5,7 @@ function financialRisks() {
   const out = [];
   const f = forecast();
   if (f.short) out.push(`Cash shortage expected on ${f.short}`);
-  const emergency = sum(S.goals.filter(g => /emergency/i.test(g.n)).map(g => g.s));
-  if (exp && (Math.max(0, S.bal) + emergency) / exp < 3) out.push('Emergency money would last less than 3 months');
+  if (exp && Math.max(0, S.bal) / exp < 3) out.push('Emergency money would last less than 3 months');
   if (inc && emi / inc > 0.4) out.push('More than 40% of your income goes to EMIs');
   const last = months[Object.keys(months).sort().pop()];
   if (last && last.exp > last.inc) out.push('In your latest month you spent more than you earned');

@@ -2,6 +2,25 @@
 const builtInAsk = ask; // the older rule-based answers in finwise.html
 const chatHistory = [];
 
+// spending for the last 6 months: totals by category and by name
+function monthlyDetail(){
+  const out = {};
+  const today = ymd(new Date());
+  const rows = S.tx.filter(t => t.a < 0 && !Lending.kind(t) && t.d <= today);
+  const months = [...new Set(rows.map(t => t.d.slice(0,7)))].sort().slice(-6);
+  for (const m of months) {
+    const categories = {};
+    const names = {};
+    for (const t of rows.filter(t => t.d.startsWith(m))) {
+      categories[t.c] = (categories[t.c] || 0) - t.a;
+      names[t.n] = (names[t.n] || 0) - t.a;
+    }
+    const top = Object.entries(names).sort((a,b) => b[1] - a[1]).slice(0, 25);
+    out[m] = {categories, names: Object.fromEntries(top)};
+  }
+  return out;
+}
+
 // the figures the AI is allowed to use
 function moneyFacts(question){
   const f = forecast();
@@ -13,6 +32,7 @@ function moneyFacts(question){
     balance: S.bal,
     monthlyAverages: averages(),
     spendingByCategoryAllTime: total,
+    spendingByMonth: monthlyDetail(),
     payments: S.rec.filter(r => !r.cancel).map(r => ({name: r.n, amount: r.a, type: r.type, nextDue: ymd(nextDue(r))})),
     loans: S.loans.map(l => ({name: l.n, outstanding: l.p, rate: l.r, emi: l.e})),
     goals: S.goals.map(g => ({name: g.n, saved: g.s, target: g.t})),
@@ -47,9 +67,9 @@ function basicReply(question){
 
 // ask once before any data goes to Google
 function aiAllowed(){
-  if (localStorage.getItem('aiAllowed') === 'yes') return true;
-  const yes = confirm('AI answers send your question and money summary (balance, totals, payment, loan and goal names) to Google Gemini. On the free plan Google may use it and people may review it. Allow?');
-  if (yes) localStorage.setItem('aiAllowed', 'yes');
+  if (localStorage.getItem('aiAllowed2') === 'yes') return true;
+  const yes = confirm('AI answers send your question and money summary (balance, monthly totals, transaction, payment, loan and goal names) to Google Gemini. On the free plan Google may use it and people may review it. Allow?');
+  if (yes) localStorage.setItem('aiAllowed2', 'yes');
   return yes;
 }
 

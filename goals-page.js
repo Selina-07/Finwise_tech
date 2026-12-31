@@ -35,6 +35,10 @@ PAGES.Goals = () => {
   const history = S.goals.flatMap(g => (g.history || []).map(h => ({...h, n: g.n})))
     .reverse().sort((a, b) => b.d.localeCompare(a.d)).slice(0, 12);
 
+  const saved = sum(S.goals.map(g => g.s));
+  if (saved > S.bal) $('main').innerHTML += card('Check your goals',
+    `<p class="notice">Your goals show ${money(saved)} saved, but your bank balance is ${money(S.bal)}. Update them if that money is not kept elsewhere.</p>`);
+
   $('main').innerHTML +=
     `<div class="grid">${stat('Monthly surplus', money(report.surplus), report.surplus > 0 ? 'g' : 'r')}${
       stat('Needed for all goals a month', money(report.neededMonthly), report.neededMonthly > report.surplus ? 'r' : 'g')}</div>`

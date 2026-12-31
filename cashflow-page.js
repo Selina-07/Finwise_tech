@@ -12,19 +12,18 @@ function paymentsOn(date){
 
 // group the daily forecast into weeks
 function weeksOf(points){
-  const inc = averages().inc;
-  const pays = S.tx.filter(t => t.a > 0 && /salary|stipend/i.test(t.n) && !Lending.kind(t)).sort((a,b) => a.d.localeCompare(b.d));
-  const payday = pays.length ? Number(pays[pays.length-1].d.slice(8)) : 1; // same rule as forecast()
+  const pay = salary();
   const weeks = [];
   let before = S.bal;
   points.forEach((p,i) => {
-    if (i % 7 === 0) weeks.push({from: p.d, to: p.d, in: 0, out: 0, bal: 0, due: []});
+    if (i % 7 === 0) weeks.push({from: p.d, to: p.d, in: 0, out: 0, bal: 0, low: Infinity, due: []});
     const w = weeks[weeks.length-1];
-    const moneyIn = Number(p.d.slice(8)) === payday ? inc : 0;
+    const moneyIn = Number(p.d.slice(8)) === pay.day ? pay.amount : 0;
     w.to = p.d;
     w.in += moneyIn;
     w.out += before + moneyIn - p.bal; // money that left that day
     w.bal = p.bal; // balance at week end
+    w.low = Math.min(w.low, p.bal); // lowest day in the week
     w.due.push(...paymentsOn(p.d));
     before = p.bal;
   });
@@ -39,18 +38,18 @@ function drawCashBars(weeks){
     }).catch(() => canvas.replaceWith('Connect to the internet to load this chart.'));
     return;
   }
-  const lowest = Math.min(...weeks.map(w => w.bal));
+  const lowest = Math.min(...weeks.map(w => w.low));
   // red = below zero, orange = lowest week, purple = normal
-  const colors = weeks.map(w => w.bal < 0 ? '#d75448' : w.bal === lowest ? '#ffa565' : '#7455ed');
+  const colors = weeks.map(w => w.low < 0 ? '#d75448' : w.low === lowest ? '#ffa565' : '#7455ed');
   const sets = cashView === 'balance'
-    ? [{label: 'Balance at week end', data: weeks.map(w => w.bal), backgroundColor: colors}]
+    ? [{label: 'Lowest balance that week', data: weeks.map(w => w.low), backgroundColor: colors}]
     : [
         {label: 'Money in', data: weeks.map(w => Math.round(w.in)), backgroundColor: '#38c4ac'},
         {label: 'Money out', data: weeks.map(w => Math.round(w.out)), backgroundColor: '#ffa565'}
       ];
   charts.push(new Chart(canvas, {
     type: 'bar',
-    data: {labels: weeks.map(w => niceDate(w.from)), datasets: sets},
+    data: {labels: weeks.map(w => [niceDate(w.from), 'to ' + niceDate(w.to)]), datasets: sets},
     options: {
       maintainAspectRatio: false, // height comes from the box around the canvas
       interaction: {mode: 'index', intersect: false},
@@ -93,7 +92,8 @@ PAGES['Cash flow'] = () => {
     + stat('Balance after ' + cashDays + ' days', money(end), end < 0 ? 'r' : 'g')
     + stat('Lowest, on ' + niceDate(low.d), money(low.bal), low.bal < 0 ? 'r' : 'y')
     + `</div>`
-    + card('Week by week', view('balance','Balance') + view('flow','Money in vs out') + '<div style="height:340px"><canvas id="c3"></canvas></div>')
+    + card('Week by week', view('balance','Balance') + view('flow','Money in vs out') + '<div style="height:340px"><canvas id="c3"></canvas></div>'
+      + (cashView === 'balance' ? '<p>Bar = lowest balance that week. <span style="color:#7455ed">Purple</span>: normal. <span style="color:#d98237">Orange</span>: your lowest week. <span style="color:#d75448">Red</span>: balance goes below zero.</p>' : ''))
     + card('Payments coming up', due.length
         ? table(['Date','Name','Amount'], due.map(x => [niceDate(x.date), esc(x.n), money(x.a)]))
         : '<p>No payments in this period.</p>')
