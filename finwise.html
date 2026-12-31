@@ -131,7 +131,7 @@ function mergeStatement(incoming) {
   let checkpoint = '';
   for (const t of S.tx) {
     index(t);
-    if (hasBalance(t) && t.d > checkpoint) checkpoint = t.d;
+    if (!t.nb && hasBalance(t) && t.d > checkpoint) checkpoint = t.d;
   }
   const added = [], cashRows = [];
   for (const t of incoming) {
@@ -148,6 +148,7 @@ function mergeStatement(incoming) {
       // becoming a second movement, including on a multi-payment day.
       if (!hasBalance(old) && hasBalance(t)) {
         old.b = t.b;
+        if (t.d >= checkpoint) delete old.nb;
         cashRows.push(t);
       }
       if (old.manualTransfer) {
@@ -169,6 +170,8 @@ function mergeStatement(incoming) {
       if (old.ref) byRef.set(old.ref, old);
       continue;
     }
+    // Older history never moved the current balance. Deleting it must not either.
+    if (t.d < checkpoint) t.nb = true;
     added.push(t);
     cashRows.push(t);
     index(t);
@@ -179,7 +182,7 @@ function mergeStatement(incoming) {
   const anchor = ordered.findLastIndex(t => hasBalance(t) && t.d >= checkpoint);
   if (anchor >= 0) {
     const last = ordered[anchor];
-    S.bal = clean(last.b) + sum(S.tx.filter(t => t.d > last.d).map(t => t.a));
+    S.bal = clean(last.b) + sum(S.tx.filter(t => !t.nb && t.d > last.d).map(t => t.a));
   }
   const movements = ordered.slice(anchor + 1).filter(t => t.d >= checkpoint);
   if (anchor >= 0 || movements.length) S.bal = Math.round((S.bal + sum(movements.map(t => t.a))) * 100) / 100;
@@ -272,30 +275,6 @@ function forecast(extra = {}){
   }
   return {points, low, lowDate, short};
 }
-// blind spots: unusual rise, duplicates, price change, unused, untracked
-function blindSpots(){
-  const out = [];
-  const m = monthly();
-  const keys = Object.keys(m).sort();
-  const cur = keys.pop();
-  if (cur && keys.length) {
-    Object.entries(m[cur].cats).forEach(([c,v]) => {
-      const avg = sum(keys.map(k => m[k].cats[c] || 0)) / keys.length;
-      if (avg && v > avg*1.3) out.push(`Unusual rise in ${c}: ${money(v)} against a usual ${money(avg)}`);
-    });
-  }
-  const seen = Object.create(null);
-  S.tx.filter(t => t.a < 0 && !Lending.kind(t)).forEach(t => {
-    const k = t.d + t.n + t.a;
-    if (seen[k]) out.push(`Possible duplicate charge: ${t.n} ${money(-t.a)} on ${t.d}`);
-    seen[k] = 1;
-  });
-  detect().forEach(x => {
-    if (Math.abs(x.a - x.old) > 1) out.push(`${x.n} changed from ${money(x.old)} to ${money(x.a)}`);
-  });
-  S.rec.filter(r => !r.cancel && !r.used).forEach(r => out.push(`You marked ${r.n} as unused. Cancelling saves ${money(Finance.annualCost(r, ymd(new Date())))} over the next year`));
-  return out.map(esc);
-}
 function alerts(){
   const list = S.rec.filter(r => !r.cancel).map(r => ({r, days: daysTo(nextDue(r))})).filter(x => x.days <= 7).sort((a,b) => a.days - b.days);
   const out = list.map(x => `${esc(x.r.n)}: ${money(x.r.a)} ${x.days === 0 ? 'due today' : x.days === 1 ? 'due tomorrow' : 'due in ' + x.days + ' days'}`);
@@ -383,7 +362,6 @@ function reminders(){
   return S.rec.map((r,i) => ({r,i,days:daysTo(nextDue(r))})).filter(x => !x.r.cancel && !dismissed.has(x.r) && x.days <= 1).map(x => `<div class="card due">${esc(x.r.n)} (${money(x.r.a)}) renews ${x.days ? 'tomorrow' : 'today'}.
     <button onclick="handleReminder(${x.i},false)">Let it happen</button><button onclick="handleReminder(${x.i},true)">I will cancel it</button></div>`).join('');
 }
-const del = (list,i) => `<button onclick="S.${list}.splice(${i},1);save();render()">Delete</button>`;
 function transactionCategory(t, i) {
   const kind = Lending.kind(t);
   const labels = [...new Set([t.c, ...Object.keys(RULES), 'Other'])];
@@ -422,8 +400,19 @@ function rows(q){
   $('list').innerHTML = table(['Date','Description','Category','Amount',''], list.map(([t,i]) => {
     const notes = Lending.details(t).map(esc).join(' · ');
     return [t.d, esc(t.n) + (notes ? `<small class="tx-notes">${notes}</small>` : ''),
-      transactionCategory(t,i), `<span class="${t.a>0?'g':'r'}">${money(t.a)}</span>`, del('tx',i)];
+      transactionCategory(t,i), `<span class="${t.a>0?'g':'r'}">${money(t.a)}</span>`, `<button onclick="deleteTx(${i})">Delete</button>`];
   }));
+}
+// Deleting also reverses what the transaction did to the balance and to any loan.
+function deleteTx(i){
+  const t = S.tx[i];
+  if (!confirm(`Delete ${t.n} (${money(t.a)})?`)) return;
+  S.tx.splice(i, 1);
+  // nb marks imported rows that were never added to the balance.
+  if (!t.nb) S.bal = Math.round((S.bal - t.a) * 100) / 100;
+  Debt.unpay(S, t);
+  save();
+  render();
 }
 function addTx(){
   const d = $('td').value;
@@ -503,6 +492,7 @@ function render(){
 }
 </script>
 <script src="dashboard.js"></script>
+<script src="spending.js"></script>
 <script src="debts-page.js"></script>
 <script src="health-page.js"></script>
 <script src="goals-page.js"></script>

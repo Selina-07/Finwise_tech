@@ -1,5 +1,6 @@
 // Debt & EMI rules, shared by the server (require) and the browser (<script>).
 const Debt = (() => {
+  const transfers = typeof module !== 'undefined' ? require('./lending') : Lending;
   const round = x => Math.round(x * 100) / 100;
   const sum = values => values.reduce((a, b) => a + b, 0);
   // "Bike loan" and "Bike loan EMI" are the same debt.
@@ -70,7 +71,8 @@ const Debt = (() => {
     loan.p = Math.max(0, round(loan.p - principal));
     (loan.history ??= []).push({d: date, amount, interest, principal});
     // If an imported statement already has this EMI, don't deduct it twice.
-    const recorded = state.tx.some(t => t.a < 0 && t.c === 'EMI' && t.d.slice(0, 7) === month && key(t.n) === key(loan.n));
+    const recorded = state.tx.some(t => t.a < 0 && t.c === 'EMI' && !transfers.kind(t)
+      && t.d.slice(0, 7) === month && key(t.n) === key(loan.n));
     if (!recorded) {
       state.tx.push({d: date, n: emiName(loan), a: -amount, c: 'EMI'});
       state.bal = round(state.bal - amount);
@@ -81,6 +83,20 @@ const Debt = (() => {
       if (rec) state.rec.splice(state.rec.indexOf(rec), 1);
     }
     return {amount, interest, principal, recorded};
+  }
+
+  // Reverses pay() when its transaction is deleted.
+  function unpay(state, tx) {
+    if (transfers.kind(tx)) return;
+    for (const loan of state.loans) {
+      const i = (loan.history || []).findIndex(h => h.d === tx.d && h.amount === -tx.a && key(loan.n) === key(tx.n));
+      if (i < 0) continue;
+      const [h] = loan.history.splice(i, 1);
+      loan.p = round(loan.p + h.principal);
+      loan.closed = false;
+      syncAutopay(state, loan);
+      return;
+    }
   }
 
   // Month-by-month repayment. Money freed by a closed loan rolls on to the next one.
@@ -145,7 +161,7 @@ const Debt = (() => {
       emiToIncome: inc ? (report.emi + emi) / inc : null};
   }
 
-  return {key, linked, paidIn, isPaid, emiOf, add, update, remove, pay, repay, strategies, analyze, impact};
+  return {key, linked, paidIn, isPaid, emiOf, add, update, remove, pay, unpay, repay, strategies, analyze, impact};
 })();
 
 if (typeof module !== 'undefined') module.exports = Debt;

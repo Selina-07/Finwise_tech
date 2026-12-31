@@ -390,6 +390,44 @@ test('a matched manual transfer can close a statement, even with another payment
   assert.equal(run('averages().inc'),1500);
 });
 
+test('deleting a recovery reopens the loan and deleting older history leaves cash unchanged', async () => {
+  const {run,element} = await app();
+  run(`readRows([{Date:'2026-02-01',Description:'Salary',Credit:1000,Balance:1000}]);
+    readRows([{Date:'2026-01-10',Description:'UPI to Jia',Note:'Lend',Debit:300,Balance:700}]);
+    readRows([{Date:'2026-03-01',Description:'UPI from Jia',Note:'Repay',Credit:300}]);
+    navigate('Transactions'); rows('Recovered');`);
+  assert.match(element('list').innerHTML,/deleteTx\(2\)/);
+  assert.equal(run('S.bal'),1300);
+  assert.equal(run('summary().lending.receive'),0);
+  run('confirm = () => false; deleteTx(2)');
+  assert.equal(run('S.tx.length'),3);
+  run('confirm = () => true; deleteTx(2)');
+  assert.equal(run('S.bal'),1000);
+  assert.equal(run('summary().lending.receive'),300);
+  run('deleteTx(1)');
+  assert.equal(run('S.bal'),1000);
+  assert.equal(run('summary().lending.entries.length'),0);
+  assert.equal(run('averages().inc'),1000);
+});
+
+test('personal transfers cannot mark or reverse a matching bank EMI', async () => {
+  const {run} = await app();
+  run(`S.bal = 3000;
+    Debt.add(S, {n:'Car loan', p:1000, r:0, e:1000, day:5});
+    readRows([{Date:'2026-02-05',Description:'Car loan EMI',Note:'Lend',Debit:1000}]);
+    Debt.pay(S,0,'2026-02-05'); save(); navigate('Transactions')`);
+  assert.equal(run('S.tx.length'),2);
+  assert.equal(run('S.bal'),1000);
+  run('deleteTx(0)');
+  assert.equal(run('S.bal'),2000);
+  assert.equal(run('S.loans[0].closed'),true);
+  assert.equal(run('summary().lending.receive'),0);
+  run('deleteTx(0)');
+  assert.equal(run('S.bal'),3000);
+  assert.equal(run('S.loans[0].p'),1000);
+  assert.equal(run('S.rec.length'),1);
+});
+
 test('server mode ignores browser data and saves edits in revision order', async () => {
   const storage = new Map([['finwise', JSON.stringify({...Finance.empty(), bal:900})]]);
   const writes = [];

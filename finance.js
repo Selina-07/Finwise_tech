@@ -145,10 +145,9 @@ const Finance = (() => {
     ];
 
     return {
-    score: ms.length ? Math.round(sum(parts.map(p => p[1]))) : 0,
-    parts
-};
-
+      score: ms.length ? sum(parts.map(p => Math.round(p[1]))) : 0,
+      parts
+    };
   }
 
   return {empty, validDate, validState, validSchedule, addDays, nextPaymentDate, annualCost, summarize, health};

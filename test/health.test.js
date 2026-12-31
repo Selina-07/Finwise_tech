@@ -19,6 +19,17 @@ test('weak finances score low and each factor explains itself', () => {
   assert.match(parts[4][4], /₹600/);
 });
 
+test('health adds rounded factors and ignores transfer-only months', () => {
+  const s = tracker();
+  s.bal = 100;
+  s.tx[1].a = -901;
+  s.tx.push({d:'2026-02-05', n:'Lend to Sam', a:-200, c:'Other'});
+  const report = Finance.summarize(s, '2026-03-01');
+  assert.equal(report.health.score, 27);
+  assert.equal(report.health.score, report.health.parts.reduce((sum,p) => sum + Math.round(p[1]), 0));
+  assert.deepEqual(report.window, ['2026-01']);
+});
+
 test('no income gives a plain message instead of a huge percentage', () => {
   const s = tracker();
   s.tx.shift();
